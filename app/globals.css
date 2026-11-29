@@ -1,26 +1,1250 @@
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap");
+@import "leaflet/dist/leaflet.css";
 @import "tailwindcss";
 
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --frame: #aab8c5;
+  --frame-dark: #536e85;
+  --blue: #174a80;
+  --panel: #dce3e9;
+  --panel-text: #172b3c;
+  --line: #91a3b2;
+  --amber: #d69a35;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+  background: #39444e;
+  color: var(--panel-text);
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 12px;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.station {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #b9c5cf;
+  border: 3px solid #526b82;
+}
+
+.topbar {
+  min-height: 49px;
+  padding: 6px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  background: linear-gradient(#28649b, #174574);
+  color: white;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  background: #dce6ed;
+  color: #174574;
+  font-size: 22px;
+  font-weight: bold;
+  border: 1px solid #fff;
+}
+
+.brand-name {
+  font-weight: bold;
+  font-size: 18px;
+  letter-spacing: 2px;
+}
+
+.brand-sub,
+.top-center,
+.system-status {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+  letter-spacing: .6px;
+}
+
+.brand-sub {
+  color: #d0e0ee;
+}
+
+.top-center {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.system-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  background: #8bd58a;
+  border-radius: 50%;
+}
+
+.status-divider {
+  color: #9bb4c9;
+}
+
+.offline,
+.amber {
+  color: #e5b55f !important;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  flex: 1;
+  min-height: calc(100vh - 55px);
+  background: #aebbc6;
+  gap: 5px;
+  padding: 5px;
+}
+
+.sidebar {
+  background: #dce3e9;
+  border: 1px solid #8296a6;
+  box-shadow: inset 1px 1px white;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.side-heading {
+  background: linear-gradient(90deg, #406e95, #7292ad);
+  color: white;
+  font-size: 10px;
+  font-weight: bold;
+  padding: 7px;
+  margin-bottom: 7px;
+  border: 1px solid #345b7d;
+}
+
+.nav-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 7px;
+  margin: 2px 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #263e52;
+  text-align: left;
+  font-size: 10px;
+}
+
+.nav-item:hover {
+  background: #edf2f5;
+  border-color: #a4b5c1;
+}
+
+.nav-item.selected {
+  background: #bcd2e4;
+  border-color: #7899b5;
+  color: #173b5c;
+  font-weight: bold;
+}
+
+.nav-number {
+  color: #68849b;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.side-bottom {
+  margin-top: auto;
+  padding-top: 25px;
+}
+
+.side-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 3px;
+  border-bottom: 1px solid #bdc8d0;
+}
+
+.side-info span {
+  color: #687d8e;
+  font-size: 9px;
+}
+
+.side-info strong {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+}
+
+.main-content {
+  min-width: 0;
+  padding: 9px;
+  background: #c5cfd7;
+  border: 1px solid #8296a6;
+}
+
+.page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  padding: 7px 3px 13px;
+}
+
+.eyebrow,
+.panel-index {
+  color: #617b91;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+  letter-spacing: .5px;
+}
+
+.page-heading h1 {
+  margin: 5px 0;
+  font-size: 21px;
+  color: #173e60;
+  letter-spacing: .6px;
+}
+
+.page-heading p {
+  margin: 0;
+  color: #536b7e;
+  font-size: 11px;
+}
+
+.date-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 12px;
+  min-width: 170px;
+  background: #e4e9ed;
+  border: 1px solid #a0afba;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+}
+
+.date-panel strong {
+  color: #1b4a70;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.metric {
+  background: #e0e6eb;
+  border: 1px solid #9babb8;
+  box-shadow: inset 1px 1px white;
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.metric span {
+  color: #536e84;
+  font-size: 9px;
+  font-weight: bold;
+}
+
+.metric strong {
+  color: #194a70;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 23px;
+}
+
+.metric strong i {
+  font-size: 11px;
+  font-style: normal;
+}
+
+.metric small {
+  color: #7b8994;
+  font-size: 9px;
+}
+
+.content-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(240px, 1fr);
+  gap: 7px;
+}
+
+.panel {
+  min-width: 0;
+  background: #dce3e9;
+  border: 1px solid #899eaf;
+  box-shadow: inset 1px 1px white;
+  padding: 9px;
+  margin-bottom: 7px;
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.panel-header h2 {
+  color: #19476b;
+  font-size: 12px;
+  margin: 4px 0 0;
+}
+
+.panel-tag {
+  color: #986b2e;
+  background: #fff2d9;
+  border: 1px solid #d6bc8c;
+  padding: 4px 6px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 8px;
+}
+
+.map-display {
+  height: 390px;
+  position: relative;
+  overflow: hidden;
+  border: 2px solid #536e86;
+  background:
+    radial-gradient(ellipse at 35% 60%, #285e72, transparent 55%),
+    linear-gradient(135deg, #173b60, #0b2945);
+}
+
+.map-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(#a7c0d422 1px, transparent 1px),
+    linear-gradient(90deg, #a7c0d422 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.latitude,
+.longitude {
+  position: absolute;
+  background: #b7d2dc55;
+}
+
+.latitude {
+  width: 100%;
+  height: 1px;
+}
+
+.longitude {
+  height: 100%;
+  width: 1px;
+}
+
+.lat-one { top: 33%; }
+.lat-two { top: 66%; }
+.long-one { left: 33%; }
+.long-two { left: 66%; }
+
+.world-outline {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+}
+
+.continents path {
+  fill: #738d86;
+  stroke: #d4e1d8;
+  stroke-width: 1.5;
+  opacity: .85;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-label {
+  position: absolute;
+  color: #d4e5e9;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+  opacity: .8;
+}
+
+.label-north { top: 19%; left: 25%; }
+.label-pacific { top: 25%; left: 72%; }
+.label-indian { top: 68%; left: 56%; }
+.label-south { bottom: 8%; left: 40%; }
+
+.storm-marker {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: #ffe5a2;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 8px;
+  z-index: 2;
+}
+
+.marker-one { left: 56%; top: 40%; }
+.marker-two { left: 76%; top: 59%; }
+
+.storm-ring {
+  width: 38px;
+  height: 38px;
+  border: 2px solid #e6a64c;
+  border-radius: 50%;
+  box-shadow: 0 0 0 7px #e6a64c33;
+}
+
+.storm-core {
+  width: 9px;
+  height: 9px;
+  background: #f3c36d;
+  border: 2px solid white;
+  border-radius: 50%;
+}
+
+.storm-marker .storm-core {
+  position: absolute;
+  top: 15px;
+}
+
+.marker-two .storm-core {
+  position: static;
+  width: 10px;
+  height: 10px;
+}
+
+.map-coordinates,
+.map-scale,
+.map-watermark {
+  position: absolute;
+  padding: 5px 7px;
+  background: #102d4ddd;
+  color: #d8e5df;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 8px;
+}
+
+.map-coordinates { bottom: 7px; left: 7px; }
+.map-scale { bottom: 7px; right: 7px; }
+.map-watermark { top: 7px; left: 7px; }
+
+.map-footer {
+  display: flex;
+  gap: 15px;
+  flex-wrap: wrap;
+  padding: 9px 3px 3px;
+  color: #526b7d;
+  font-size: 9px;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+
+.amber-dot { background: #d99a38; }
+.blue-dot { background: #4a91bd; }
+
+.right-column {
+  min-width: 0;
+}
+
+.data-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 5px;
+  border-bottom: 1px solid #bdc9d2;
+  color: #536b7d;
+  font-size: 10px;
+}
+
+.data-row strong {
+  color: #1b496d;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+}
+
+.log-entry {
+  display: flex;
+  gap: 9px;
+  padding: 9px 3px;
+  border-bottom: 1px solid #bdc9d2;
+}
+
+.log-time {
+  color: #52748c;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+  font-weight: bold;
+}
+
+.log-entry p {
+  margin: 0;
+  color: #435a6c;
+  font-size: 10px;
+}
+
+.timeline-panel {
+  margin-top: 1px;
+}
+
+.timeline {
+  display: flex;
+  justify-content: space-between;
+  position: relative;
+  padding: 12px 18px;
+}
+
+.timeline::before {
+  content: "";
+  position: absolute;
+  height: 2px;
+  left: 18px;
+  right: 18px;
+  top: 19px;
+  background: #809bb0;
+}
+
+.timeline-point {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  z-index: 1;
+}
+
+.timeline-point span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #4c7d9e;
+  border: 2px solid #e8eef2;
+  box-shadow: 0 0 0 1px #547c99;
+}
+
+.timeline-point small {
+  color: #536d80;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+}
+
+.timeline-caption {
+  color: #738493;
+  font-size: 9px;
+  padding: 3px 3px 8px;
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 3px 2px;
+  color: #657a8b;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 8px;
+}
+
+@media (max-width: 1050px) {
+  .workspace {
+    grid-template-columns: 185px minmax(0, 1fr);
+  }
+
+  .overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .content-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 650px) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    min-height: auto;
+  }
+
+  .side-bottom {
+    margin-top: 12px;
+  }
+
+  .top-center {
+    display: none;
+  }
+
+  .page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .map-display {
+    height: 300px;
+  }
+
+  .footer {
+    flex-wrap: wrap;
+  }
+}
+/* STORMX - Leaflet Weather Map */
+
+.stormx-map {
+  height: 390px;
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  border: 2px solid #536e86;
+  background: #173a60;
+}
+
+.stormx-map .leaflet-container {
+  height: 100%;
+  width: 100%;
+  background: #173a60;
+  font-family: Tahoma, Arial, sans-serif;
+}
+
+.map-coordinate-display,
+.map-layer-label {
+  position: absolute;
+  z-index: 1000;
+  padding: 6px 8px;
+  background: #102d4ddd;
+  color: #fff2ae;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+  pointer-events: none;
+}
+
+.map-coordinate-display {
+  bottom: 8px;
+  left: 8px;
+}
+
+.map-layer-label {
+  top: 8px;
+  left: 8px;
+}
+
+/* STORMX METEOROLOGICAL ANALYSIS CONTROLS */
+
+.weather-layer-controls {
+  position: absolute;
+  top: 45px;
+  right: 10px;
+  z-index: 1000;
+  width: 180px;
+  padding: 9px;
+  background: rgba(16, 45, 77, 0.94);
+  border: 1px solid #8399aa;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.weather-layer-heading {
+  color: #fff2ae;
+  font-size: 10px;
+  font-weight: bold;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #60778e;
+  margin-bottom: 6px;
+}
+
+.weather-layer-controls button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 4px;
+  margin: 2px 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #aebdca;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.weather-layer-controls button.layer-active {
+  background: #34536f;
+  border-color: #8299ac;
+  color: white;
+}
+
+.weather-layer-controls button:hover {
+  background: #486985;
+  color: white;
+}
+
+.weather-demo-warning {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid #60778e;
+  color: #ffc56b;
+  font-size: 8px;
+  text-align: center;
+}
+
+/* STORMX ADVANCED WEATHER ANALYSIS */
+
+.weather-layer-controls {
+  position: absolute;
+  top: 45px;
+  right: 10px;
+  z-index: 1000;
+  width: 190px;
+  padding: 10px;
+  background: rgba(16, 35, 57, 0.96);
+  border: 1px solid #8299ac;
+  box-shadow: 2px 3px 8px #0005;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.weather-layer-heading {
+  color: #fff0a6;
+  font-size: 10px;
+  font-weight: bold;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #60778e;
+  margin-bottom: 6px;
+}
+
+.layer-heading-spaced {
+  margin-top: 12px;
+}
+
+.weather-layer-controls button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 5px;
+  margin: 3px 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #aebdca;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.weather-layer-controls button.layer-active {
+  background: #34536f;
+  border-color: #8299ac;
+  color: white;
+}
+
+.weather-layer-controls button:hover {
+  background: #486985;
+  color: white;
+}
+
+.legend-yellow {
+  color: #e5ed00;
+}
+
+.legend-blue {
+  color: #168bff;
+}
+
+.legend-red {
+  color: #ff4545;
+}
+
+.weather-demo-warning {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #60778e;
+  color: #ffc56b;
+  font-size: 8px;
+  text-align: center;
+}
+
+.weather-map-legend {
+  position: absolute;
+  bottom: 38px;
+  right: 10px;
+  z-index: 1000;
+  padding: 9px;
+  background: rgba(16, 35, 57, 0.94);
+  border: 1px solid #8299ac;
+  color: #e5edf5;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+  line-height: 1.9;
+  pointer-events: none;
+}
+
+.legend-title {
+  color: #fff0a6;
+  font-weight: bold;
+  border-bottom: 1px solid #60778e;
+  margin-bottom: 5px;
+}
+
+.city-search-panel,
+.city-weather-panel {
+  position: absolute;
+  z-index: 1000;
+  right: 12px;
+  width: 255px;
+  background: #102d4d;
+  color: #edf3f8;
+  border: 1px solid #7891a6;
+  box-shadow: 0 3px 12px #0005;
+  padding: 12px;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.city-search-panel {
+  top: 12px;
+}
+
+.city-weather-panel {
+  top: 125px;
+  max-height: 330px;
+  overflow-y: auto;
+}
+
+.city-search-row {
+  display: flex;
+  gap: 5px;
+  margin-top: 9px;
+}
+
+.city-search-row input {
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  background: #e8eef3;
+  color: #102d4d;
+  border: 1px solid #7891a6;
+  font-size: 10px;
+}
+
+.city-search-row button {
+  padding: 7px;
+  background: #d6e3ed;
+  color: #102d4d;
+  border: 1px solid #7891a6;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.city-search-note,
+.city-data-source {
+  margin-top: 9px;
+  color: #f0cb70;
+  font-size: 8px;
+}
+
+.city-weather-panel h3 {
+  margin: 12px 0 2px;
+  color: #ffffff;
+  font-size: 19px;
+}
+
+.city-country,
+.city-coordinate {
+  color: #b7c8d8;
+  font-size: 10px;
+  margin-top: 4px;
+}
+
+.city-temperature {
+  margin-top: 13px;
+  font-size: 34px;
+  font-weight: bold;
+  color: #f5d36d;
+}
+
+.city-condition {
+  color: #d7e4ef;
+  font-size: 11px;
+  margin-bottom: 12px;
+}
+
+.city-weather-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid #536d85;
+}
+
+.city-weather-grid div {
+  padding: 9px 5px;
+  border-bottom: 1px solid #536d85;
+}
+
+.city-weather-grid span {
+  display: block;
+  color: #9fb3c7;
+  font-size: 8px;
+  margin-bottom: 5px;
+}
+
+.city-weather-grid strong {
+  font-size: 11px;
+  color: #ffffff;
+}
+
+.city-error {
+  color: #ff9999;
+  font-size: 10px;
+}
+
+.weather-layer-heading {
+  color: #f5df9b;
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+}
+
+.city-weather-panel .weather-layer-heading {
+  border-bottom: 1px solid #536d85;
+  padding-bottom: 8px;
+}
+
+.weather-layer-controls {
+  position: absolute;
+  z-index: 1000;
+  left: 12px;
+  top: 52px;
+  width: 175px;
+  padding: 10px;
+  background: #102d4d;
+  border: 1px solid #7891a6;
+  box-shadow: 0 3px 12px #0005;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.weather-layer-controls button {
+  padding: 8px;
+  background: #d9e3eb;
+  border: 1px solid #7891a6;
+  color: #102d4d;
+  text-align: left;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.weather-layer-controls button.layer-active {
+  background: #f2d783;
+  border-color: #b99a45;
+  font-weight: bold;
+}
+
+.weather-layer-controls .weather-demo-warning {
+  margin-top: 5px;
+  color: #f0cb70;
+  font-size: 8px;
+}
+
+.city-search-panel {
+  top: 12px;
+}
+
+.city-weather-panel {
+  top: 125px;
+}
+
+@media (max-width: 700px) {
+  .weather-layer-controls {
+    width: 145px;
+    left: 6px;
+    top: 48px;
+  }
+
+  .city-search-panel,
+  .city-weather-panel {
+    right: 6px;
+    width: 210px;
+  }
+}
+
+/* STORMX RESTORED METEOROLOGICAL WORKSTATION CONTROLS */
+
+.weather-layer-controls {
+  position: absolute;
+  z-index: 1100;
+  top: 48px;
+  left: 10px;
+  right: auto;
+  width: 195px;
+  max-height: 315px;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: rgba(16, 35, 57, 0.97);
+  border: 1px solid #8299ac;
+  box-shadow: 2px 3px 8px #0006;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.weather-layer-controls .weather-layer-heading {
+  color: #fff0a6;
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #60778e;
+  margin: 0 0 5px;
+}
+
+.weather-layer-controls .layer-heading-spaced {
+  margin-top: 10px;
+}
+
+.weather-layer-controls button {
+  display: block;
+  width: 100%;
+  padding: 7px 6px;
+  margin: 1px 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #c4d2df;
+  text-align: left;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.weather-layer-controls button:hover {
+  background: #486985;
+  color: white;
+}
+
+.weather-layer-controls button.layer-active {
+  background: #34536f;
+  border-color: #8299ac;
+  color: white;
+}
+
+.control-yellow { color: #e5ed00; font-weight: bold; }
+.control-blue { color: #168bff; font-weight: bold; }
+.control-green { color: #35d06f; font-weight: bold; }
+.control-white { color: #ffffff; font-weight: bold; }
+
+.weather-layer-controls .weather-demo-warning {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid #60778e;
+  color: #ffc56b;
+  font-size: 8px;
+  text-align: center;
+}
+
+.weather-map-legend {
+  position: absolute;
+  z-index: 1050;
+  bottom: 35px;
+  right: 10px;
+  width: 205px;
+  padding: 9px;
+  background: rgba(16, 35, 57, 0.95);
+  border: 1px solid #8299ac;
+  color: #e5edf5;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+  line-height: 1.9;
+  pointer-events: none;
+}
+
+.legend-title {
+  color: #fff0a6;
+  font-weight: bold;
+  border-bottom: 1px solid #60778e;
+  margin-bottom: 5px;
+}
+
+.legend-yellow { color: #e5ed00; font-weight: bold; }
+.legend-blue { color: #168bff; font-weight: bold; }
+.legend-green { color: #35d06f; font-weight: bold; }
+.legend-white { color: #ffffff; font-weight: bold; }
+.legend-city { color: #ffcc45; }
+
+.legend-demo-note {
+  color: #ffc56b;
+  font-size: 7px;
+  border-top: 1px solid #60778e;
+  margin-top: 5px;
+  padding-top: 5px;
+}
+
+.leaflet-tooltip {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 9px;
+  font-weight: bold;
+  border-radius: 2px;
+}
+
+@media (max-width: 700px) {
+  .weather-layer-controls {
+    width: 155px;
+    left: 5px;
+    top: 45px;
+    max-height: 260px;
+  }
+
+  .weather-map-legend {
+    width: 165px;
+    right: 5px;
+    bottom: 5px;
+    font-size: 8px;
+  }
+
+  .city-search-panel,
+  .city-weather-panel {
+    right: 5px;
+    width: 190px;
+  }
+}
+
+/* ==========================================
+   STORMX TACTICAL COMMAND CURSOR
+   Precision Crosshair + Radar Ripple
+========================================== */
+
+.stormx-map .leaflet-container {
+  cursor: crosshair !important;
+}
+
+.stormx-crosshair-icon {
+  background: transparent !important;
+  border: none !important;
+}
+
+.stormx-crosshair {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+  transform: translateZ(0);
+}
+
+/* Precision crosshair ring */
+
+.crosshair-ring {
+  position: absolute;
+  inset: 12px;
+  border: 1px solid rgba(151, 255, 155, 0.9);
+  border-radius: 50%;
+  box-shadow: 0 0 5px rgba(100, 255, 120, 0.35);
+}
+
+/* Horizontal targeting line */
+
+.crosshair-horizontal {
+  position: absolute;
+  width: 64px;
+  height: 1px;
+  top: 32px;
+  left: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #a5ff9d 20%,
+    #a5ff9d 80%,
+    transparent
+  );
+}
+
+/* Vertical targeting line */
+
+.crosshair-vertical {
+  position: absolute;
+  height: 64px;
+  width: 1px;
+  left: 32px;
+  top: 0;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    #a5ff9d 20%,
+    #a5ff9d 80%,
+    transparent
+  );
+}
+
+/* Central targeting point */
+
+.crosshair-center {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  left: 29.5px;
+  top: 29.5px;
+  border-radius: 50%;
+  background: #ffd36a;
+  border: 1px solid #ffffff;
+  box-shadow: 0 0 8px #ffd36a;
+  z-index: 5;
+}
+
+/* Expanding radar ripple */
+
+.crosshair-ripple {
+  position: absolute;
+  inset: 14px;
+  border: 1px solid rgba(125, 255, 139, 0.8);
+  border-radius: 50%;
+  animation: stormx-radar-pulse 2s ease-out infinite;
+}
+
+.crosshair-ripple.delayed {
+  animation-delay: 1s;
+}
+
+@keyframes stormx-radar-pulse {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.9;
+  }
+
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+/* Keep tactical cursor above other map overlays */
+
+.stormx-map .leaflet-marker-icon.stormx-crosshair-icon {
+  z-index: 3000 !important;
+}
+
+/* Reduced motion accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .crosshair-ripple {
+    animation: none;
+    opacity: 0.35;
+  }
 }
