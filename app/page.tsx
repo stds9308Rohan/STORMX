@@ -9,19 +9,27 @@ const WeatherMap = dynamic(
   { ssr: false }
 );
 
+const Globe3D = dynamic(
+  () => import("./components/Globe3D"),
+  { ssr: false }
+);
+
 const navigation = [
   ["01", "GLOBAL EXPLORER"],
-  ["02", "CYCLONE TRACKING"],
-  ["03", "TORNADO TRACKING"],
-  ["04", "STORM OBSERVATORY"],
-  ["05", "RADAR & SATELLITE"],
-  ["06", "GEOGRAPHICAL ANALYSIS"],
-  ["07", "HISTORICAL ARCHIVE"],
-  ["08", "SIMULATION LAB"],
+  ["02", "2D WEATHER MAP"],
+  ["03", "CYCLONE TRACKING"],
+  ["04", "TORNADO TRACKING"],
+  ["05", "STORM OBSERVATORY"],
+  ["06", "RADAR & SATELLITE"],
+  ["07", "GEOGRAPHICAL ANALYSIS"],
+  ["08", "HISTORICAL ARCHIVE"],
+  ["09", "SIMULATION LAB"],
 ];
 
 export default function Home() {
   const [active, setActive] = useState("GLOBAL EXPLORER");
+
+  const isGlobeView = active === "GLOBAL EXPLORER";
 
   return (
     <main className="station">
@@ -76,12 +84,12 @@ export default function Home() {
 
             <div className="side-info">
               <span>PLATFORM</span>
-              <strong>STORMX 0.1</strong>
+              <strong>STORMX 0.2</strong>
             </div>
 
             <div className="side-info">
               <span>RENDER ENGINE</span>
-              <strong>LEAFLET / NEXT.JS</strong>
+              <strong>CESIUM / LEAFLET / NEXT.JS</strong>
             </div>
 
             <div className="side-info">
@@ -149,7 +157,7 @@ export default function Home() {
           {/* MAP AND ENVIRONMENTAL PANELS */}
           <div className="content-grid">
 
-            {/* REAL GEOGRAPHICAL MAP */}
+            {/* PRIMARY GEOGRAPHICAL DISPLAY */}
             <section className="panel map-panel">
 
               <div className="panel-header">
@@ -158,30 +166,59 @@ export default function Home() {
                     01 / PRIMARY DISPLAY
                   </span>
 
-                  <h2>GLOBAL STORM MONITOR</h2>
+                  <h2>
+                    {isGlobeView
+                      ? "GLOBAL 3D EARTH OBSERVATORY"
+                      : "GLOBAL STORM MONITOR"}
+                  </h2>
                 </div>
 
                 <span className="panel-tag">
-                  GEOGRAPHICAL BASEMAP
+                  {isGlobeView
+                    ? "CESIUM 3D ENGINE"
+                    : "GEOGRAPHICAL BASEMAP"}
                 </span>
               </div>
 
-              {/* INTERACTIVE LEAFLET MAP */}
-              <WeatherMap />
+              {/* 3D EARTH / EXISTING 2D WEATHER MAP */}
+              {isGlobeView ? (
+                <Globe3D />
+              ) : (
+                <WeatherMap />
+              )}
 
               <div className="map-footer">
-                <span>
-                  <i className="legend-dot blue-dot" />
-                  OPENSTREETMAP
-                </span>
+                {isGlobeView ? (
+                  <>
+                    <span>
+                      <i className="legend-dot blue-dot" />
+                      CESIUM GLOBE
+                    </span>
 
-                <span>
-                  GEOGRAPHICAL REFERENCE
-                </span>
+                    <span>
+                      GLOBAL GEOGRAPHICAL VIEW
+                    </span>
 
-                <span>
-                  PROJECTION: WEB MERCATOR
-                </span>
+                    <span>
+                      COORDINATE SYSTEM: WGS84
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      <i className="legend-dot blue-dot" />
+                      OPENSTREETMAP
+                    </span>
+
+                    <span>
+                      GEOGRAPHICAL REFERENCE
+                    </span>
+
+                    <span>
+                      PROJECTION: WEB MERCATOR
+                    </span>
+                  </>
+                )}
               </div>
 
             </section>

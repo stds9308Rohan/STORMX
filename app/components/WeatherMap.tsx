@@ -184,16 +184,68 @@ export default function WeatherMap() {
   const [search, setSearch] = useState("");
   const [searching, setSearching] = useState(false);
 
+  // Existing meteorological layer controls
   const [showCities, setShowCities] = useState(true);
   const [showIsobars, setShowIsobars] = useState(true);
   const [showColdFront, setShowColdFront] = useState(true);
   const [showConvergence, setShowConvergence] = useState(true);
   const [showWarmFront, setShowWarmFront] = useState(true);
   const [showWind, setShowWind] = useState(true);
-  const [showLegend, setShowLegend] = useState(true);
+  const [showLegend, setShowLegend] = useState(false);
+
+  // Expandable panels
+  const [showLayerControls, setShowLayerControls] = useState(false);
+  const [showCityPanel, setShowCityPanel] = useState(false);
+
+  // 2D world clock
+  const [currentTime, setCurrentTime] = useState<Date | null>(null);
+
+  useEffect(() => {
+    setCurrentTime(new Date());
+
+    const clockInterval = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+
+    return () => window.clearInterval(clockInterval);
+  }, []);
+
+  const formatClock = (
+    timeZone: string,
+    options: Intl.DateTimeFormatOptions
+  ) =>
+    currentTime
+      ? new Intl.DateTimeFormat("en-GB", {
+          timeZone,
+          ...options,
+        }).format(currentTime)
+      : "--";
+
+  const utcDay = formatClock("UTC", { weekday: "long" });
+
+  const utcDate = formatClock("UTC", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+
+  const utcTime = formatClock("UTC", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+
+  const istTime = formatClock("Asia/Kolkata", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
 
   const [coordinates, setCoordinates] = useState({ lat: 20, lon: 0 });
 
+  // Retrieve current weather for the selected city
   useEffect(() => {
     if (!selectedCity) return;
 
@@ -240,6 +292,7 @@ export default function WeatherMap() {
     }
 
     loadWeather();
+
     return () => controller.abort();
   }, [selectedCity]);
 
@@ -279,6 +332,9 @@ export default function WeatherMap() {
         lat: found.latitude,
         lon: found.longitude,
       });
+
+      // Automatically reveal the selected city's information
+      setShowCityPanel(true);
     } catch {
       setError("City search service unavailable.");
     } finally {
@@ -299,6 +355,7 @@ export default function WeatherMap() {
 
   return (
     <div className="stormx-map">
+
       <MapContainer
         center={[20, 0]}
         zoom={2}
@@ -343,6 +400,7 @@ export default function WeatherMap() {
             >
               <Tooltip permanent direction="center">1012 hPa · DEMO</Tooltip>
             </Polyline>
+
             <Polyline
               positions={isobarTwo}
               pathOptions={{ color: "#e5ed00", weight: 2, dashArray: "7 5" }}
@@ -403,7 +461,12 @@ export default function WeatherMap() {
                   ? 9
                   : 5
               }
-              eventHandlers={{ click: () => setSelectedCity(city) }}
+              eventHandlers={{
+                click: () => {
+                  setSelectedCity(city);
+                  setShowCityPanel(true);
+                },
+              }}
               pathOptions={{
                 color:
                   selectedCity?.lat === city.lat &&
@@ -428,89 +491,105 @@ export default function WeatherMap() {
           ))}
       </MapContainer>
 
+      {/* Existing workstation label */}
       <div className="map-layer-label">
         STORMX / GLOBAL METEOROLOGICAL WORKSTATION
       </div>
 
-      <div className="weather-layer-controls">
-        <div className="weather-layer-heading">BASE MAP</div>
+      {/* BASE MAP / LAYER CONTROL TOGGLE */}
+      <button
+        type="button"
+        className="map-panel-toggle map-layer-toggle"
+        onClick={() => setShowLayerControls(!showLayerControls)}
+      >
+        {showLayerControls ? "▼ MAP CONTROLS" : "▶ MAP CONTROLS"}
+      </button>
 
-        <button
-          className={baseLayer === "map" ? "layer-active" : ""}
-          onClick={() => setBaseLayer("map")}
-        >
-          ▣ GEOGRAPHICAL MAP
-        </button>
+      {/* Existing layer controls - hidden until requested */}
+      {showLayerControls && (
+        <div className="weather-layer-controls">
 
-        <button
-          className={baseLayer === "satellite" ? "layer-active" : ""}
-          onClick={() => setBaseLayer("satellite")}
-        >
-          ▣ SATELLITE IMAGERY
-        </button>
+          <div className="weather-layer-heading">BASE MAP</div>
 
-        <div className="weather-layer-heading layer-heading-spaced">
-          METEOROLOGICAL OVERLAYS
+          <button
+            className={baseLayer === "map" ? "layer-active" : ""}
+            onClick={() => setBaseLayer("map")}
+          >
+            ▣ GEOGRAPHICAL MAP
+          </button>
+
+          <button
+            className={baseLayer === "satellite" ? "layer-active" : ""}
+            onClick={() => setBaseLayer("satellite")}
+          >
+            ▣ SATELLITE IMAGERY
+          </button>
+
+          <div className="weather-layer-heading layer-heading-spaced">
+            METEOROLOGICAL OVERLAYS
+          </div>
+
+          <button
+            className={showIsobars ? "layer-active" : ""}
+            onClick={() => setShowIsobars(!showIsobars)}
+          >
+            <span className="control-yellow">━━</span> ISOBARS
+          </button>
+
+          <button
+            className={showColdFront ? "layer-active" : ""}
+            onClick={() => setShowColdFront(!showColdFront)}
+          >
+            <span className="control-blue">━━</span> COLD FRONTS
+          </button>
+
+          <button
+            className={showConvergence ? "layer-active" : ""}
+            onClick={() => setShowConvergence(!showConvergence)}
+          >
+            <span className="control-green">┄┄</span> CONVERGENCE
+          </button>
+
+          <button
+            className={showWarmFront ? "layer-active" : ""}
+            onClick={() => setShowWarmFront(!showWarmFront)}
+          >
+            <span className="control-yellow">━━</span> WARM FRONTS
+          </button>
+
+          <button
+            className={showWind ? "layer-active" : ""}
+            onClick={() => setShowWind(!showWind)}
+          >
+            <span className="control-white">↗</span> WIND VECTORS
+          </button>
+
+          <div className="weather-layer-heading layer-heading-spaced">
+            DISPLAY
+          </div>
+
+          <button
+            className={showCities ? "layer-active" : ""}
+            onClick={() => setShowCities(!showCities)}
+          >
+            {showCities ? "☑" : "☐"} CITY MARKERS
+          </button>
+
+          <button
+            className={showLegend ? "layer-active" : ""}
+            onClick={() => setShowLegend(!showLegend)}
+          >
+            {showLegend ? "☑" : "☐"} MAP LEGEND
+          </button>
+
+          <div className="weather-demo-warning">
+            OVERLAYS: DEMONSTRATION GEOMETRY
+          </div>
+
         </div>
+      )}
 
-        <button
-          className={showIsobars ? "layer-active" : ""}
-          onClick={() => setShowIsobars(!showIsobars)}
-        >
-          <span className="control-yellow">━━</span> ISOBARS
-        </button>
-
-        <button
-          className={showColdFront ? "layer-active" : ""}
-          onClick={() => setShowColdFront(!showColdFront)}
-        >
-          <span className="control-blue">━━</span> COLD FRONTS
-        </button>
-
-        <button
-          className={showConvergence ? "layer-active" : ""}
-          onClick={() => setShowConvergence(!showConvergence)}
-        >
-          <span className="control-green">┄┄</span> CONVERGENCE
-        </button>
-
-        <button
-          className={showWarmFront ? "layer-active" : ""}
-          onClick={() => setShowWarmFront(!showWarmFront)}
-        >
-          <span className="control-yellow">━━</span> WARM FRONTS
-        </button>
-
-        <button
-          className={showWind ? "layer-active" : ""}
-          onClick={() => setShowWind(!showWind)}
-        >
-          <span className="control-white">↗</span> WIND VECTORS
-        </button>
-
-        <div className="weather-layer-heading layer-heading-spaced">
-          DISPLAY
-        </div>
-
-        <button
-          className={showCities ? "layer-active" : ""}
-          onClick={() => setShowCities(!showCities)}
-        >
-          {showCities ? "☑" : "☐"} CITY MARKERS
-        </button>
-
-        <button
-          className={showLegend ? "layer-active" : ""}
-          onClick={() => setShowLegend(!showLegend)}
-        >
-          {showLegend ? "☑" : "☐"} MAP LEGEND
-        </button>
-
-        <div className="weather-demo-warning">
-          OVERLAYS: DEMONSTRATION GEOMETRY
-        </div>
-      </div>
-
+      {/* Existing map legend */}
       {showLegend && (
         <div className="weather-map-legend">
           <div className="legend-title">MAP SYMBOLOGY</div>
@@ -523,67 +602,144 @@ export default function WeatherMap() {
         </div>
       )}
 
-      <div className="city-search-panel">
-        <div className="weather-layer-heading">GLOBAL CITY SEARCH</div>
-        <div className="city-search-row">
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") searchCity();
-            }}
-            placeholder="Search any city worldwide..."
-          />
-          <button onClick={searchCity} disabled={searching}>
-            {searching ? "..." : "SEARCH"}
-          </button>
-        </div>
-        <div className="city-search-note">
-          20 REFERENCE CITIES / WORLDWIDE GEOCODING
-        </div>
-      </div>
+      {/* CITY INTELLIGENCE TOGGLE */}
+      <button
+        type="button"
+        className="map-panel-toggle city-panel-toggle"
+        onClick={() => setShowCityPanel(!showCityPanel)}
+      >
+        {showCityPanel ? "▼ CITY INTELLIGENCE" : "▶ CITY INTELLIGENCE"}
+      </button>
 
-      {selectedCity && (
-        <div className="city-weather-panel">
-          <div className="weather-layer-heading">CITY INTELLIGENCE</div>
-          <h3>{selectedCity.name}</h3>
-          <div className="city-country">{selectedCity.country}</div>
-          <div className="city-coordinate">
-            {selectedCity.lat.toFixed(3)}° / {selectedCity.lon.toFixed(3)}°
+      {/* City search and weather details */}
+      {showCityPanel && (
+        <div className="city-intelligence-container">
+
+          <div className="city-search-panel">
+            <div className="weather-layer-heading">GLOBAL CITY SEARCH</div>
+
+            <div className="city-search-row">
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") searchCity();
+                }}
+                placeholder="Search any city worldwide..."
+              />
+
+              <button onClick={searchCity} disabled={searching}>
+                {searching ? "..." : "SEARCH"}
+              </button>
+            </div>
+
+            <div className="city-search-note">
+              20 REFERENCE CITIES / WORLDWIDE GEOCODING
+            </div>
           </div>
 
-          {loading && <p>RETRIEVING WEATHER DATA...</p>}
-          {error && <p className="city-error">{error}</p>}
+          {selectedCity && (
+            <div className="city-weather-panel">
+              <div className="weather-layer-heading">CITY INTELLIGENCE</div>
 
-          {weather && (
-            <>
-              <div className="city-temperature">
-                {weather.temperature_2m.toFixed(1)}°C
-              </div>
-              <div className="city-condition">
-                {getWeatherDescription(weather.weather_code)}
-              </div>
+              <h3>{selectedCity.name}</h3>
 
-              <div className="city-weather-grid">
-                <div><span>FEELS LIKE</span><strong>{weather.apparent_temperature.toFixed(1)} °C</strong></div>
-                <div><span>HUMIDITY</span><strong>{weather.relative_humidity_2m} %</strong></div>
-                <div><span>WIND SPEED</span><strong>{weather.wind_speed_10m} km/h</strong></div>
-                <div><span>WIND DIRECTION</span><strong>{weather.wind_direction_10m}°</strong></div>
-                <div><span>PRESSURE</span><strong>{weather.surface_pressure} hPa</strong></div>
-                <div><span>PRECIPITATION</span><strong>{weather.precipitation} mm</strong></div>
+              <div className="city-country">{selectedCity.country}</div>
+
+              <div className="city-coordinate">
+                {selectedCity.lat.toFixed(3)}° / {selectedCity.lon.toFixed(3)}°
               </div>
 
-              <div className="city-data-source">
-                OPEN-METEO API / MODEL DATA
-              </div>
-            </>
+              {loading && <p>RETRIEVING WEATHER DATA...</p>}
+              {error && <p className="city-error">{error}</p>}
+
+              {weather && (
+                <>
+                  <div className="city-temperature">
+                    {weather.temperature_2m.toFixed(1)}°C
+                  </div>
+
+                  <div className="city-condition">
+                    {getWeatherDescription(weather.weather_code)}
+                  </div>
+
+                  <div className="city-weather-grid">
+                    <div>
+                      <span>FEELS LIKE</span>
+                      <strong>{weather.apparent_temperature.toFixed(1)} °C</strong>
+                    </div>
+
+                    <div>
+                      <span>HUMIDITY</span>
+                      <strong>{weather.relative_humidity_2m} %</strong>
+                    </div>
+
+                    <div>
+                      <span>WIND SPEED</span>
+                      <strong>{weather.wind_speed_10m} km/h</strong>
+                    </div>
+
+                    <div>
+                      <span>WIND DIRECTION</span>
+                      <strong>{weather.wind_direction_10m}°</strong>
+                    </div>
+
+                    <div>
+                      <span>PRESSURE</span>
+                      <strong>{weather.surface_pressure} hPa</strong>
+                    </div>
+
+                    <div>
+                      <span>PRECIPITATION</span>
+                      <strong>{weather.precipitation} mm</strong>
+                    </div>
+                  </div>
+
+                  <div className="city-data-source">
+                    OPEN-METEO API / MODEL DATA
+                  </div>
+                </>
+              )}
+            </div>
           )}
+
         </div>
       )}
 
+      {/* 2D WORLD CLOCK */}
+      <div className="stormx-2d-world-clock">
+
+        <div className="world-clock-date">
+          {utcDate}
+        </div>
+
+        <div className="world-clock-times">
+
+          <div className="world-clock-item">
+            <span className="world-clock-zone">UTC</span>
+            <span className="world-clock-time">{utcTime}</span>
+          </div>
+
+          <div className="world-clock-divider" />
+
+          <div className="world-clock-item">
+            <span className="world-clock-zone">IST</span>
+            <span className="world-clock-time">{istTime}</span>
+          </div>
+
+        </div>
+
+        <div className="world-clock-day">
+          {utcDay}
+        </div>
+
+      </div>
+
+      {/* Existing coordinate display */}
       <div className="map-coordinate-display">
         LAT {coordinates.lat.toFixed(3)}° / LON {coordinates.lon.toFixed(3)}°
       </div>
+
     </div>
   );
 }
