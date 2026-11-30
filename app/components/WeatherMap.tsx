@@ -2,7 +2,7 @@
 "use client";
 
 import { divIcon } from "leaflet";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   MapContainer,
   TileLayer,
@@ -93,7 +93,7 @@ const windVectors: [number, number][][] = [
   [[-25, -55], [-22, -50]],
 ];
 
-// Tactical cursor icon: crosshair + two animated radar rings.
+// Tactical cursor icon
 const tacticalCursorIcon = divIcon({
   className: "stormx-crosshair-icon",
   html: `
@@ -200,6 +200,162 @@ export default function WeatherMap() {
   // 2D world clock
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
 
+  // ==========================================
+  // STORMX RECORDED SONAR AUDIO
+  // ==========================================
+
+  const [sonarEnabled, setSonarEnabled] = useState(false);
+  const [sonarLoading, setSonarLoading] = useState(false);
+
+  const sonarContextRef = useRef<AudioContext | null>(null);
+  const sonarTimerRef = useRef<number | null>(null);
+
+  async function toggleSonar() {
+    // Turn sonar OFF
+    if (sonarEnabled) {
+      if (sonarTimerRef.current !== null) {
+        window.clearInterval(sonarTimerRef.current);
+        sonarTimerRef.current = null;
+      }
+
+      const context = sonarContextRef.current;
+      sonarContextRef.current = null;
+
+      setSonarEnabled(false);
+
+      if (context && context.state !== "closed") {
+        await context.close();
+      }
+
+      return;
+    }
+
+    // Prevent repeated activation while the audio is loading
+    if (sonarLoading) return;
+
+    setSonarLoading(true);
+
+    let context: AudioContext | null = null;
+
+    try {
+      // Create audio context after the user's button interaction
+      context = new window.AudioContext();
+      sonarContextRef.current = context;
+
+      await context.resume();
+
+      // Load the cleaned recorded sonar sample from public/audio
+      const response = await fetch("/audio/stormx-sonar-clean.wav");
+
+      if (!response.ok) {
+        throw new Error(
+          "Sonar audio file could not be loaded. Check public/audio/stormx-sonar-clean.wav"
+        );
+      }
+
+      const audioData = await response.arrayBuffer();
+      const sonarBuffer = await context.decodeAudioData(audioData);
+
+      if (context.state === "closed") {
+        throw new Error("Sonar audio context was closed.");
+      }
+
+      if (context.state !== "running") {
+        await context.resume();
+      }
+
+      // Play the actual recorded sonar sample
+      const playSonar = (startTime: number) => {
+        if (context!.state !== "running") return;
+
+        const source = context!.createBufferSource();
+        const volume = context!.createGain();
+
+        source.buffer = sonarBuffer;
+
+        // Playback volume: 40%
+        volume.gain.value = 0.4;
+
+        source.connect(volume);
+        volume.connect(context!.destination);
+
+        source.onended = () => {
+          source.disconnect();
+          volume.disconnect();
+        };
+
+        source.start(startTime);
+      };
+
+      // First recorded sonar ping
+      let nextPingTime = context.currentTime + 0.05;
+      playSonar(nextPingTime);
+
+      // Next ping exactly 2 seconds later
+      nextPingTime += 2;
+
+      // Audio-clock scheduler
+      sonarTimerRef.current = window.setInterval(() => {
+        if (context!.state !== "running") return;
+
+        const now = context!.currentTime;
+
+        // Prevent accumulated pings after browser suspension
+        if (nextPingTime < now - 0.1) {
+          nextPingTime = now + 0.05;
+        }
+
+        // Schedule upcoming audio precisely
+        while (nextPingTime < now + 0.12) {
+          playSonar(nextPingTime);
+          nextPingTime += 2;
+        }
+      }, 25);
+
+      setSonarEnabled(true);
+    } catch (error) {
+      console.error("STORMX sonar error:", error);
+
+      if (sonarTimerRef.current !== null) {
+        window.clearInterval(sonarTimerRef.current);
+        sonarTimerRef.current = null;
+      }
+
+      if (context && context.state !== "closed") {
+        await context.close();
+      }
+
+      if (sonarContextRef.current === context) {
+        sonarContextRef.current = null;
+      }
+
+      setSonarEnabled(false);
+    } finally {
+      setSonarLoading(false);
+    }
+  }
+
+  // Release audio resources when component unmounts
+  useEffect(() => {
+    return () => {
+      if (sonarTimerRef.current !== null) {
+        window.clearInterval(sonarTimerRef.current);
+        sonarTimerRef.current = null;
+      }
+
+      const context = sonarContextRef.current;
+      sonarContextRef.current = null;
+
+      if (context && context.state !== "closed") {
+        void context.close();
+      }
+    };
+  }, []);
+
+  // ==========================================
+  // WORLD CLOCK
+  // ==========================================
+
   useEffect(() => {
     setCurrentTime(new Date());
 
@@ -245,7 +401,10 @@ export default function WeatherMap() {
 
   const [coordinates, setCoordinates] = useState({ lat: 20, lon: 0 });
 
-  // Retrieve current weather for the selected city
+  // ==========================================
+  // WEATHER DATA
+  // ==========================================
+
   useEffect(() => {
     if (!selectedCity) return;
 
@@ -278,7 +437,9 @@ export default function WeatherMap() {
           { signal: controller.signal }
         );
 
-        if (!response.ok) throw new Error("Weather service unavailable");
+        if (!response.ok) {
+          throw new Error("Weather service unavailable");
+        }
 
         const result = await response.json();
         setWeather(result.current);
@@ -287,7 +448,9 @@ export default function WeatherMap() {
           setError("Unable to retrieve weather data.");
         }
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
@@ -295,6 +458,10 @@ export default function WeatherMap() {
 
     return () => controller.abort();
   }, [selectedCity]);
+
+  // ==========================================
+  // CITY SEARCH
+  // ==========================================
 
   async function searchCity() {
     const query = search.trim();
@@ -315,7 +482,9 @@ export default function WeatherMap() {
         `https://geocoding-api.open-meteo.com/v1/search?${params}`
       );
 
-      if (!response.ok) throw new Error("City search failed");
+      if (!response.ok) {
+        throw new Error("City search failed");
+      }
 
       const result = await response.json();
 
@@ -333,7 +502,6 @@ export default function WeatherMap() {
         lon: found.longitude,
       });
 
-      // Automatically reveal the selected city's information
       setShowCityPanel(true);
     } catch {
       setError("City search service unavailable.");
@@ -396,16 +564,28 @@ export default function WeatherMap() {
           <>
             <Polyline
               positions={isobarOne}
-              pathOptions={{ color: "#e5ed00", weight: 2, dashArray: "7 5" }}
+              pathOptions={{
+                color: "#e5ed00",
+                weight: 2,
+                dashArray: "7 5",
+              }}
             >
-              <Tooltip permanent direction="center">1012 hPa · DEMO</Tooltip>
+              <Tooltip permanent direction="center">
+                1012 hPa · DEMO
+              </Tooltip>
             </Polyline>
 
             <Polyline
               positions={isobarTwo}
-              pathOptions={{ color: "#e5ed00", weight: 2, dashArray: "7 5" }}
+              pathOptions={{
+                color: "#e5ed00",
+                weight: 2,
+                dashArray: "7 5",
+              }}
             >
-              <Tooltip permanent direction="center">1008 hPa · DEMO</Tooltip>
+              <Tooltip permanent direction="center">
+                1008 hPa · DEMO
+              </Tooltip>
             </Polyline>
           </>
         )}
@@ -415,16 +595,24 @@ export default function WeatherMap() {
             positions={coldFront}
             pathOptions={{ color: "#168bff", weight: 4 }}
           >
-            <Tooltip permanent direction="center">COLD FRONT · DEMO</Tooltip>
+            <Tooltip permanent direction="center">
+              COLD FRONT · DEMO
+            </Tooltip>
           </Polyline>
         )}
 
         {showConvergence && (
           <Polyline
             positions={convergenceLine}
-            pathOptions={{ color: "#35d06f", weight: 4, dashArray: "8 5" }}
+            pathOptions={{
+              color: "#35d06f",
+              weight: 4,
+              dashArray: "8 5",
+            }}
           >
-            <Tooltip permanent direction="center">CONVERGENCE · DEMO</Tooltip>
+            <Tooltip permanent direction="center">
+              CONVERGENCE · DEMO
+            </Tooltip>
           </Polyline>
         )}
 
@@ -433,7 +621,9 @@ export default function WeatherMap() {
             positions={warmFront}
             pathOptions={{ color: "#ffd23f", weight: 4 }}
           >
-            <Tooltip permanent direction="center">WARM FRONT · DEMO</Tooltip>
+            <Tooltip permanent direction="center">
+              WARM FRONT · DEMO
+            </Tooltip>
           </Polyline>
         )}
 
@@ -496,6 +686,42 @@ export default function WeatherMap() {
         STORMX / GLOBAL METEOROLOGICAL WORKSTATION
       </div>
 
+      {/* TACTICAL RADAR SONAR CONTROL */}
+      <button
+        type="button"
+        onClick={toggleSonar}
+        disabled={sonarLoading}
+        aria-pressed={sonarEnabled}
+        style={{
+          position: "absolute",
+          top: "18px",
+          right: "18px",
+          zIndex: 1000,
+          padding: "11px 16px",
+          background: sonarEnabled
+            ? "rgba(20, 75, 55, 0.95)"
+            : "rgba(8, 19, 32, 0.95)",
+          border: sonarEnabled
+            ? "1px solid #35d06f"
+            : "1px solid #426078",
+          borderRadius: "5px",
+          color: sonarEnabled ? "#5cff9b" : "#a9c4d8",
+          fontFamily: "monospace",
+          fontSize: "11px",
+          fontWeight: 700,
+          letterSpacing: "1.2px",
+          cursor: sonarLoading ? "wait" : "pointer",
+          opacity: sonarLoading ? 0.7 : 1,
+          boxShadow: "0 4px 15px rgba(0,0,0,0.35)",
+        }}
+      >
+        {sonarLoading
+          ? "◌ LOADING SONAR..."
+          : sonarEnabled
+            ? "◉ SONAR SYSTEM: ON"
+            : "◎ SONAR SYSTEM: OFF"}
+      </button>
+
       {/* BASE MAP / LAYER CONTROL TOGGLE */}
       <button
         type="button"
@@ -505,7 +731,7 @@ export default function WeatherMap() {
         {showLayerControls ? "▼ MAP CONTROLS" : "▶ MAP CONTROLS"}
       </button>
 
-      {/* Existing layer controls - hidden until requested */}
+      {/* Existing layer controls */}
       {showLayerControls && (
         <div className="weather-layer-controls">
 
@@ -593,12 +819,24 @@ export default function WeatherMap() {
       {showLegend && (
         <div className="weather-map-legend">
           <div className="legend-title">MAP SYMBOLOGY</div>
-          <div><span className="legend-yellow">━━</span> Isobars / Warm front</div>
-          <div><span className="legend-blue">━━</span> Cold front</div>
-          <div><span className="legend-green">┄┄</span> Convergence line</div>
-          <div><span className="legend-white">↗</span> Wind vector</div>
-          <div><span className="legend-city">●</span> Reference city</div>
-          <div className="legend-demo-note">DEMO OVERLAYS — NOT LIVE ANALYSIS</div>
+          <div>
+            <span className="legend-yellow">━━</span> Isobars / Warm front
+          </div>
+          <div>
+            <span className="legend-blue">━━</span> Cold front
+          </div>
+          <div>
+            <span className="legend-green">┄┄</span> Convergence line
+          </div>
+          <div>
+            <span className="legend-white">↗</span> Wind vector
+          </div>
+          <div>
+            <span className="legend-city">●</span> Reference city
+          </div>
+          <div className="legend-demo-note">
+            DEMO OVERLAYS — NOT LIVE ANALYSIS
+          </div>
         </div>
       )}
 
@@ -616,7 +854,9 @@ export default function WeatherMap() {
         <div className="city-intelligence-container">
 
           <div className="city-search-panel">
-            <div className="weather-layer-heading">GLOBAL CITY SEARCH</div>
+            <div className="weather-layer-heading">
+              GLOBAL CITY SEARCH
+            </div>
 
             <div className="city-search-row">
               <input
@@ -640,11 +880,15 @@ export default function WeatherMap() {
 
           {selectedCity && (
             <div className="city-weather-panel">
-              <div className="weather-layer-heading">CITY INTELLIGENCE</div>
+              <div className="weather-layer-heading">
+                CITY INTELLIGENCE
+              </div>
 
               <h3>{selectedCity.name}</h3>
 
-              <div className="city-country">{selectedCity.country}</div>
+              <div className="city-country">
+                {selectedCity.country}
+              </div>
 
               <div className="city-coordinate">
                 {selectedCity.lat.toFixed(3)}° / {selectedCity.lon.toFixed(3)}°
@@ -666,12 +910,16 @@ export default function WeatherMap() {
                   <div className="city-weather-grid">
                     <div>
                       <span>FEELS LIKE</span>
-                      <strong>{weather.apparent_temperature.toFixed(1)} °C</strong>
+                      <strong>
+                        {weather.apparent_temperature.toFixed(1)} °C
+                      </strong>
                     </div>
 
                     <div>
                       <span>HUMIDITY</span>
-                      <strong>{weather.relative_humidity_2m} %</strong>
+                      <strong>
+                        {weather.relative_humidity_2m} %
+                      </strong>
                     </div>
 
                     <div>
