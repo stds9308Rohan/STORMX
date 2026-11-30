@@ -1,3 +1,4 @@
+STORMX is an advanced global meteorological intelligence and geospatial analysis platform designed to monitor, visualize and investigate atmospheric phenomena across the world. It combines the analytical depth and operational interface philosophy of classic meteorological and military command workstations with modern interactive mapping, high-performance 3D graphics and scientific data visualization. From detailed geographical intelligence views, storm tracking and atmospheric analysis to historical weather data and predictive modelling, STORMX aims to transform complex meteorological information into an immersive, highly detailed operational environment.
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started
