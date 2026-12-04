@@ -1,0 +1,347 @@
+
+.chrono-shell {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 430px;
+  margin-bottom: 22px;
+  padding: 20px 24px 14px;
+  border: 1px solid rgba(60, 196, 231, 0.24);
+  background:
+    radial-gradient(ellipse at 50% 52%, #102c43 0%, #071522 52%, #040b13 100%);
+  color: #e8f8ff;
+  font-family: "IBM Plex Mono", "Consolas", monospace;
+}
+
+.chrono-grid {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.16;
+  background-image:
+    linear-gradient(rgba(71, 185, 218, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(71, 185, 218, 0.16) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(to bottom, black, transparent 90%);
+}
+
+.chrono-heading,
+.chrono-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.chrono-eyebrow {
+  color: #53dff5;
+  font-size: 10px;
+  letter-spacing: 3px;
+}
+
+.chrono-heading h2 {
+  margin: 7px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 2px;
+}
+
+.chrono-sync {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #70e9b5;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.chrono-pulse,
+.chrono-footer-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #58f0b1;
+  box-shadow: 0 0 12px #58f0b1;
+  animation: chrono-pulse 1.8s infinite;
+}
+
+.chrono-sync-divider {
+  color: #42677d;
+}
+
+.chrono-stage {
+  position: relative;
+  min-height: 315px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.chrono-earth {
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  opacity: 0.78;
+}
+
+.chrono-earth-sphere {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  background-color: #09233b;
+  background-image:
+    url("https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg");
+  background-size: 200% 100%;
+  background-position: 0% center;
+  animation: chrono-earth-rotate 35s linear infinite;
+  box-shadow:
+    inset -35px -8px 55px rgba(0, 0, 0, 0.9),
+    inset 10px 0 25px rgba(65, 202, 255, 0.18),
+    0 0 45px rgba(31, 160, 220, 0.22);
+}
+
+.chrono-earth-atmosphere {
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  pointer-events: none;
+  border: 1px solid rgba(88, 219, 255, 0.6);
+  box-shadow:
+    0 0 16px rgba(62, 196, 255, 0.35),
+    inset 0 0 18px rgba(62, 196, 255, 0.16);
+}
+
+.chrono-orbit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border: 1px solid rgba(66, 197, 235, 0.19);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.chrono-orbit-one {
+  width: 440px;
+  height: 170px;
+  transform: translate(-50%, -50%) rotate(-20deg);
+}
+
+.chrono-orbit-two {
+  width: 490px;
+  height: 210px;
+  transform: translate(-50%, -50%) rotate(25deg);
+  border-style: dashed;
+  animation: chrono-orbit-spin 50s linear infinite;
+}
+
+.chrono-center {
+  position: relative;
+  z-index: 2;
+  width: min(590px, 70%);
+  text-align: center;
+  padding: 24px 10px;
+  background: radial-gradient(
+    ellipse,
+    rgba(3, 13, 24, 0.88),
+    rgba(3, 13, 24, 0.52) 65%,
+    transparent
+  );
+}
+
+.chrono-main-label {
+  color: #8dddf2;
+  font-size: 10px;
+  letter-spacing: 3px;
+  margin-bottom: 7px;
+}
+
+.chrono-utc {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  color: #f1fbff;
+  font-size: clamp(36px, 5vw, 65px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 25px rgba(69, 218, 255, 0.35);
+}
+
+.chrono-utc i,
+.chrono-ist i {
+  color: #4dd9f3;
+  font-style: normal;
+  animation: chrono-colon 1s steps(2, start) infinite;
+}
+
+.chrono-utc-offset,
+.chrono-ist-offset {
+  color: #6fc9df;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-top: 5px;
+}
+
+.chrono-utc-offset strong,
+.chrono-ist-offset strong {
+  color: #e5faff;
+  font-weight: 600;
+}
+
+.chrono-divider {
+  width: 65%;
+  height: 1px;
+  margin: 15px auto;
+  background: linear-gradient(90deg, transparent, #287e9e, transparent);
+}
+
+.chrono-secondary-label {
+  color: #8baec0;
+  font-size: 9px;
+  letter-spacing: 2px;
+}
+
+.chrono-ist {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  margin-top: 5px;
+  color: #b8f2ff;
+  font-size: 26px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.chrono-side-data {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transform: translateY(-50%);
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+
+.chrono-side-data span {
+  color: #6994a9;
+}
+
+.chrono-side-data strong {
+  color: #b5eaf5;
+  font-weight: 500;
+}
+
+.chrono-left {
+  left: 8px;
+  text-align: left;
+}
+
+.chrono-right {
+  right: 8px;
+  text-align: right;
+}
+
+.chrono-footer {
+  position: relative;
+  z-index: 3;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid rgba(63, 168, 205, 0.2);
+  color: #7798a9;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+
+.chrono-footer span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #73e8b5;
+}
+
+@keyframes chrono-earth-rotate {
+  from { background-position: 0% center; }
+  to { background-position: 200% center; }
+}
+
+@keyframes chrono-orbit-spin {
+  from { transform: translate(-50%, -50%) rotate(25deg); }
+  to { transform: translate(-50%, -50%) rotate(385deg); }
+}
+
+@keyframes chrono-pulse {
+  50% { opacity: 0.45; }
+}
+
+@keyframes chrono-colon {
+  to { opacity: 0.35; }
+}
+
+@media (max-width: 760px) {
+  .chrono-shell {
+    padding: 16px 12px;
+  }
+
+  .chrono-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .chrono-stage {
+    min-height: 330px;
+  }
+
+  .chrono-earth {
+    width: 220px;
+    height: 220px;
+  }
+
+  .chrono-center {
+    width: 100%;
+  }
+
+  .chrono-side-data {
+    top: auto;
+    bottom: 3px;
+    transform: none;
+    font-size: 8px;
+  }
+
+  .chrono-left { left: 0; }
+  .chrono-right { right: 0; }
+
+  .chrono-orbit-one {
+    width: 300px;
+    height: 130px;
+  }
+
+  .chrono-orbit-two {
+    width: 330px;
+    height: 150px;
+  }
+
+  .chrono-footer {
+    justify-content: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chrono-earth-sphere,
+  .chrono-orbit-two,
+  .chrono-pulse,
+  .chrono-utc i,
+  .chrono-ist i {
+    animation: none;
+  }
+}

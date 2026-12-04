@@ -1,58 +1,28 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+venv/
+.venv/
+.pytest_cache/
+.mypy_cache/
 
-# dependencies
-/node_modules
-/.pnp
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/versions
-
-# testing
-/coverage
-
-# next.js
-/.next/
-/out/
-
-# production
-/build
-
-# misc
-.DS_Store
-*.pem
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
-.vercel
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
-# Environment variables and secrets
+# Environment and secrets
 .env
 .env.*
 !.env.example
 
-# Deployment
-.vercel/
+# Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
 
-# Build and temporary files
-/build
-/dist
+# Python logs and temporary files
 *.log
-
-# Operating system
+logs/
 .DS_Store
 Thumbs.db
+
+# Editors
 .vscode/
