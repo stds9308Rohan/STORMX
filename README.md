@@ -1,0 +1,196 @@
+# STORMX — Geospatial Weather Intelligence Platform
+
+<p align="center">
+  <strong>A geospatial command environment for exploring weather, atmospheric systems, and severe-storm activity.</strong>
+</p>
+
+<p align="center">
+  <em>Interactive mapping · 3D visualization · Meteorological data · Geospatial analytics</em>
+</p>
+
+---
+
+## Overview
+
+**STORMX** is a full-stack geospatial weather intelligence platform designed to bring global weather exploration and atmospheric analysis into one operational interface. It combines interactive 2D mapping, a 3D globe, immersive storm visualization, and a dedicated API/database layer.
+
+The project is being developed as a modular platform: the frontend provides the mission-control experience, while the backend is being built to support data services, persistence, and future analytical capabilities.
+
+## Platform modules
+
+The application is organized around the following workspaces:
+
+| Workspace | Purpose |
+|---|---|
+| Mission Control | Central operational dashboard |
+| Global Explorer | 3D globe and global geographic exploration |
+| 2D Weather Map | Interactive map-based weather exploration |
+| Cyclone Tracking | Workspace for tropical cyclone monitoring |
+| Tornado Tracking | Workspace for tornado-related monitoring |
+| Storm Observatory | Immersive 3D atmospheric visualization |
+| Radar & Satellite | Weather-imagery workspace |
+| Geographical Analysis | Geographic and spatial analysis |
+| Historical Archive | Historical weather-data workspace |
+| Simulation Lab | Experimental modelling and simulation workspace |
+
+> **Development note:** The platform is actively under development. The availability and data depth of individual workspaces may vary; some screens and analytical capabilities are still being implemented.
+
+## Technology stack
+
+### Frontend
+- **Next.js 16** — application framework
+- **React 19** — user interface
+- **TypeScript** — application logic and type safety
+- **Tailwind CSS 4** — styling
+- **Cesium** — 3D geospatial globe
+- **Leaflet / React Leaflet** — interactive 2D maps
+- **Three.js** — 3D graphics and visualization
+
+### Backend
+- **Python** — backend runtime
+- **FastAPI** — REST API framework
+- **Uvicorn** — ASGI development server
+- **SQLAlchemy** — database toolkit and ORM
+- **GeoAlchemy2** — geospatial database integration
+- **Shapely** — geometric operations
+
+### Database
+- **PostgreSQL** — relational data storage
+- **Psycopg 3** — PostgreSQL driver
+
+## Architecture
+
+```text
+STORMX/
+├── frontend/                 # Next.js application
+│   ├── app/                  # Routes, pages and API handlers
+│   ├── components/           # UI, maps and visualization components
+│   ├── public/               # Static assets
+│   └── package.json
+│
+├── backend/                  # FastAPI application
+│   ├── app/
+│   │   ├── api/
+│   │   │   └── v1/           # Versioned API routes
+│   │   ├── core/             # Core configuration and database
+│   │   └── main.py           # FastAPI entry point
+│   ├── requirements.txt
+│   └── .env                  # Local environment variables (not committed)
+│
+└── README.md
+```
+
+*Directory details may evolve as the project develops.*
+
+## Getting started
+
+### Prerequisites
+
+Install the following before running STORMX:
+
+- Node.js and npm
+- Python 3.11 or a compatible version
+- PostgreSQL
+- Git
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/stds9308Rohan/STORMX.git
+cd STORMX
+```
+
+### 2. Configure the backend
+
+Open a terminal in the repository root:
+
+```powershell
+cd backend
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+Create a `.env` file inside `backend/` and configure your local PostgreSQL connection:
+
+```env
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=stormx_db
+DB_USER=postgres
+DB_PASSWORD=your_local_database_password
+```
+
+Create the database named `stormx_db` in PostgreSQL (or update `DB_NAME` to match your database).
+
+Start the API:
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+The backend root endpoint is available at:
+
+- http://127.0.0.1:8000/
+- Interactive API documentation: http://127.0.0.1:8000/docs
+
+### 3. Configure the frontend
+
+Open a second terminal:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open **http://localhost:3000** in your browser.
+
+### Production build
+
+From the `frontend/` directory:
+
+```bash
+npm run build
+npm run start
+```
+
+## Configuration and security
+
+- Keep database credentials and other secrets in local environment files.
+- Do not commit `.env` files, access passwords, API keys, or private tokens.
+- Configure production secrets through the deployment platform's environment-variable settings.
+- The frontend and backend are separate services and must both be configured for the full-stack development environment.
+
+## Current development status
+
+STORMX is under active development. The frontend experience, mapping/visualization workspaces, API layer, and PostgreSQL integration are being developed incrementally. A successful local database connection has been verified during development; this does not imply that every data workflow or analytical module is complete.
+
+## Project direction
+
+The longer-term direction is to develop STORMX into a unified geospatial weather intelligence environment, with capabilities such as:
+
+- Live and historical meteorological data integration
+- Geospatial weather layers and atmospheric visualization
+- Cyclone and severe-weather monitoring
+- Spatial analysis and data persistence
+- Forecasting and machine-learning-assisted analysis
+- Interactive simulations and operational dashboards
+
+These are development goals, not a claim that every capability is currently available.
+
+## Contributing
+
+STORMX is currently a personal development project. Suggestions, bug reports, and constructive feedback are welcome through GitHub Issues.
+
+## Author
+
+**Rohan Naik**  
+GitHub: [@stds9308Rohan](https://github.com/stds9308Rohan)
+
+---
+
+<p align="center">
+  <strong>STORMX</strong><br/>
+  <em>Observe the atmosphere. Explore the planet. Understand the storm.</em>
+</p>
