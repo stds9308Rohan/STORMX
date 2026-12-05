@@ -12,7 +12,7 @@
 
 ## Overview
 
-**STORMX** is a full-stack geospatial weather intelligence platform designed to bring global weather exploration and atmospheric analysis into one operational interface. It combines interactive 2D mapping, a 3D globe, immersive storm visualization, and a dedicated API/database layer.
+STORMX is an advanced global meteorological intelligence and geospatial analysis platform designed to monitor, visualize and investigate atmospheric phenomena across the world. It combines the analytical depth and operational interface philosophy of classic meteorological and military command workstations with modern interactive mapping, high-performance 3D graphics and scientific data visualization. From detailed geographical intelligence views, storm tracking and atmospheric analysis to historical weather data and predictive modelling, STORMX aims to transform complex meteorological information into an immersive, highly detailed operational environment.
 
 The project is being developed as a modular platform: the frontend provides the mission-control experience, while the backend is being built to support data services, persistence, and future analytical capabilities.
 
