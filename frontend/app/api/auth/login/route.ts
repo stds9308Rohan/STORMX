@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
+
 import {
   createSessionToken,
   SESSION_COOKIE_NAME,
@@ -11,16 +12,19 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const password = body?.password;
 
-    if (typeof password !== "string" || password.length > 256) {
+    if (
+      typeof password !== "string" ||
+      password.length > 256
+    ) {
       return NextResponse.json(
-        { success: false, message: "Invalid password input." },
+        { success: false, message: "Invalid request." },
         { status: 400 }
       );
     }
 
     if (!verifyAccessPassword(password)) {
       return NextResponse.json(
-        { success: false, message: "ACCESS DENIED" },
+        { success: false, message: "Access denied." },
         { status: 401 }
       );
     }
@@ -29,23 +33,21 @@ export async function POST(request: NextRequest) {
 
     const response = NextResponse.json({
       success: true,
-      message: "ACCESS GRANTED",
+      message: "Access granted.",
     });
 
-    response.cookies.set({
-      name: SESSION_COOKIE_NAME,
-      value: token,
+    response.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      // No maxAge or expires: browser-session cookie.
     });
 
     return response;
+
   } catch {
     return NextResponse.json(
-      { success: false, message: "Authentication service unavailable." },
+      { success: false, message: "Authentication error." },
       { status: 500 }
     );
   }

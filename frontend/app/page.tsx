@@ -24,7 +24,10 @@ const GISLayerManager = dynamic(
   () => import("./components/GISLayerManager"),
   { ssr: false }
 );
-
+const RadarSatellite = dynamic(
+  () => import("./components/RadarSatellite"),
+  { ssr: false }
+);
 const navigation = [
   ["01", "GLOBAL EXPLORER"],
   ["02", "2D WEATHER MAP"],
@@ -532,7 +535,7 @@ export default function Home() {
   const isMapView = active === "2D WEATHER MAP";
   const isStormView = active === "STORM OBSERVATORY";
   const isGISView = active === "GIS LAYER MANAGER";
-
+  const isRadarView = active === "RADAR & SATELLITE";
   if (isMissionControl) {
     return <MissionControl onNavigate={setActive} />;
   }
@@ -681,7 +684,11 @@ if (isGISView) {
             </div>
           </div>
 
-          {isStormView ? (
+          {isRadarView ? (
+  <section className="storm-workspace">
+    <RadarSatellite />
+  </section>
+) : isStormView ? (
             <>
               <section className="storm-workspace">
                 <StormObservatory />
