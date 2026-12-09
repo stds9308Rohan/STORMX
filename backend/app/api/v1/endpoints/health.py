@@ -9,13 +9,14 @@ router = APIRouter()
 
 @router.get("/health")
 async def health_check():
-    database_status = "connected"
+    database_status = "not_configured" if engine is None else "connected"
 
-    try:
-        with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
-    except Exception:
-        database_status = "disconnected"
+    if engine is not None:
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except Exception:
+            database_status = "disconnected"
 
     overall_status = (
         "operational"
