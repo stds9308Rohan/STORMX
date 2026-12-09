@@ -10,6 +10,8 @@ import "leaflet/dist/leaflet.css";
 
 type Layer = "radar" | "satellite" | "temperature" | "rainfall" | "wind";
 
+const STORMX_API_BASE = (process.env.NEXT_PUBLIC_STORMX_API_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+
 type Weather = {
   temperature: number;
   humidity: number;
@@ -87,7 +89,6 @@ type WeatherGrid = {
   fetchedAt: number;
 };
 
-const OPEN_METEO_BASE = "https://api.open-meteo.com/v1/forecast";
 const AIR_QUALITY_BASE = "https://air-quality-api.open-meteo.com/v1/air-quality";
 const GEOCODING_BASE = "https://geocoding-api.open-meteo.com/v1/search";
 const RAINVIEWER_BASE = "https://api.rainviewer.com/public/weather-maps.json";
@@ -242,36 +243,46 @@ async function fetchWeatherGrid(
   const responses = await Promise.all(
     starts.map(async (start) => {
       const end = Math.min(total, start + GRID_CHUNK);
+      const points = Array.from({ length: end - start }, (_, offset) => ({
+        latitude: lats[start + offset],
+        longitude: lons[start + offset],
+      }));
 
-      const params = new URLSearchParams({
-        latitude: lats.slice(start, end).join(","),
-        longitude: lons.slice(start, end).join(","),
-        current: "temperature_2m,precipitation,wind_speed_10m",
+      const response = await fetch(`${STORMX_API_BASE}/weather/grid`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ points }),
+        signal,
       });
 
-      const response = await fetch(`${OPEN_METEO_BASE}?${params}`, { signal });
+      if (!response.ok) throw new Error("STORMX weather grid unavailable");
 
-      if (!response.ok) throw new Error("Grid data unavailable");
+      const payload = await response.json();
+      if (payload.status !== "success" || !Array.isArray(payload.data?.points)) {
+        throw new Error("STORMX returned an invalid weather grid");
+      }
 
-      const data = await response.json();
-
-      return (Array.isArray(data) ? data : [data]) as any[];
+      return payload.data.points as {
+        latitude: number;
+        longitude: number;
+        temperature: number;
+        precipitation: number;
+        wind: number;
+      }[];
     })
   );
 
-  // Open-Meteo keeps the request order, so match by position, not by returned lat/lon.
   const records = responses.flat();
-
-  if (records.length !== total) throw new Error("Incomplete grid response");
+  if (records.length !== total) throw new Error("Incomplete STORMX grid response");
 
   const temperature = new Float32Array(total);
   const precipitation = new Float32Array(total);
   const wind = new Float32Array(total);
 
   records.forEach((record, index) => {
-    temperature[index] = Number(record?.current?.temperature_2m);
-    precipitation[index] = Number(record?.current?.precipitation);
-    wind[index] = Number(record?.current?.wind_speed_10m);
+    temperature[index] = Number(record.temperature);
+    precipitation[index] = Number(record.precipitation);
+    wind[index] = Number(record.wind);
   });
 
   fillGaps(temperature);
@@ -763,11 +774,16 @@ export default function RadarSatellite() {
           timezone: "auto",
         });
 
-        const response = await fetch(`${OPEN_METEO_BASE}?${params}`, { signal });
+        const response = await fetch(`${STORMX_API_BASE}/weather?${params}`, { signal });
 
-        if (!response.ok) throw new Error("Weather request failed");
+        if (!response.ok) throw new Error("STORMX weather API request failed");
 
-        const data = await response.json();
+        const payload = await response.json();
+        if (payload.status !== "success" || !payload.data) {
+          throw new Error("STORMX returned an invalid weather response");
+        }
+
+        const data = payload.data;
         const current = data.current;
 
         if (!current) throw new Error("Current weather is missing");
