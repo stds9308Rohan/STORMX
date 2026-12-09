@@ -14,7 +14,7 @@
 
 STORMX is an advanced global meteorological intelligence and geospatial analysis platform designed to monitor, visualize and investigate atmospheric phenomena across the world. It combines the analytical depth and operational interface philosophy of classic meteorological and military command workstations with modern interactive mapping, high-performance 3D graphics and scientific data visualization. From detailed geographical intelligence views, storm tracking and atmospheric analysis to historical weather data and predictive modelling, STORMX aims to transform complex meteorological information into an immersive, highly detailed operational environment.
 
-The project is being developed as a modular platform: the frontend provides the mission-control experience, while the backend is being built to support data services, persistence, and future analytical capabilities.
+The project is developed as a modular platform: the frontend provides the mission-control experience, while the FastAPI backend provides live weather-data services and the foundation for persistence and future analytical capabilities.
 
 ## Platform modules
 
@@ -90,8 +90,8 @@ Install the following before running STORMX:
 
 - Node.js and npm
 - Python 3.11 or a compatible version
-- PostgreSQL
 - Git
+- PostgreSQL (optional for live weather; required for persistence features)
 
 ### 1. Clone the repository
 
@@ -111,17 +111,13 @@ python -m venv venv
 pip install -r requirements.txt
 ```
 
-Create a `.env` file inside `backend/` and configure your local PostgreSQL connection:
+Copy the example environment file:
 
-```env
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=stormx_db
-DB_USER=postgres
-DB_PASSWORD=your_local_database_password
+```powershell
+Copy-Item .env.example .env
 ```
 
-Create the database named `stormx_db` in PostgreSQL (or update `DB_NAME` to match your database).
+For live weather endpoints, PostgreSQL is optional: leave `DB_PASSWORD` blank. Database-backed endpoints will report unavailable until PostgreSQL is configured. To enable persistence, set the database credentials in `backend/.env` and create the configured database.
 
 Start the API:
 
@@ -132,7 +128,10 @@ uvicorn app.main:app --reload
 The backend root endpoint is available at:
 
 - http://127.0.0.1:8000/
+- Health: http://127.0.0.1:8000/api/v1/health
 - Interactive API documentation: http://127.0.0.1:8000/docs
+
+Live current conditions are available through `GET /api/v1/weather`; the map heatmap uses `POST /api/v1/weather/grid` for coordinate batches.
 
 ### 3. Configure the frontend
 
@@ -140,9 +139,12 @@ Open a second terminal:
 
 ```powershell
 cd frontend
+Copy-Item .env.example .env.local
 npm install
 npm run dev
 ```
+
+The example config points the browser to `http://127.0.0.1:8000/api/v1`. Change `NEXT_PUBLIC_STORMX_API_URL` in `frontend/.env.local` if your backend runs elsewhere. Restart Next.js after changing environment variables.
 
 Open **http://localhost:3000** in your browser.
 
@@ -164,7 +166,7 @@ npm run start
 
 ## Current development status
 
-STORMX is under active development. The frontend experience, mapping/visualization workspaces, API layer, and PostgreSQL integration are being developed incrementally. A successful local database connection has been verified during development; this does not imply that every data workflow or analytical module is complete.
+STORMX is under active development. The 2D Weather Map and Radar & Satellite current-weather/heatmap requests are routed through the FastAPI backend to Open-Meteo. The database remains optional for live weather display; persistence, historical archives, additional provider integrations and ML workflows will be added incrementally.
 
 ## Project direction
 
