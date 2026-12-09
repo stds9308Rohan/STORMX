@@ -18,11 +18,8 @@ async def health_check():
         except Exception:
             database_status = "disconnected"
 
-    overall_status = (
-        "operational"
-        if database_status == "connected"
-        else "degraded"
-    )
+    # The weather API remains operational when optional persistence is not configured.
+    overall_status = "degraded" if database_status == "disconnected" else "operational"
 
     return {
         "status": overall_status,
