@@ -462,7 +462,13 @@ export default function WeatherMap() {
 
     loadWeather();
 
-    return () => controller.abort();
+    // Refresh the current model conditions periodically while this city is selected.
+    const refreshInterval = window.setInterval(loadWeather, 5 * 60 * 1000);
+
+    return () => {
+      window.clearInterval(refreshInterval);
+      controller.abort();
+    };
   }, [selectedCity]);
 
   // ==========================================
