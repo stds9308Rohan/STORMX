@@ -14,6 +14,8 @@ import {
   useMapEvents,
 } from "react-leaflet";
 
+const STORMX_API_BASE = (process.env.NEXT_PUBLIC_STORMX_API_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+
 type City = {
   name: string;
   country: string;
@@ -433,16 +435,20 @@ export default function WeatherMap() {
         });
 
         const response = await fetch(
-          `https://api.open-meteo.com/v1/forecast?${params}`,
+          `${STORMX_API_BASE}/weather?${params}`,
           { signal: controller.signal }
         );
 
         if (!response.ok) {
-          throw new Error("Weather service unavailable");
+          throw new Error("STORMX weather API unavailable");
         }
 
-        const result = await response.json();
-        setWeather(result.current);
+        const payload = await response.json();
+        if (payload.status !== "success" || !payload.data?.current) {
+          throw new Error("STORMX returned an invalid weather response");
+        }
+
+        setWeather(payload.data.current);
       } catch (err) {
         if (err instanceof Error && err.name !== "AbortError") {
           setError("Unable to retrieve weather data.");
