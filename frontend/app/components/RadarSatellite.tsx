@@ -871,7 +871,15 @@ export default function RadarSatellite() {
 
     loadWeather(location[0], location[1], controller.signal);
 
-    return () => controller.abort();
+    // Refresh current conditions and forecast panels every five minutes.
+    const refreshInterval = window.setInterval(() => {
+      loadWeather(location[0], location[1], controller.signal);
+    }, 5 * 60 * 1000);
+
+    return () => {
+      window.clearInterval(refreshInterval);
+      controller.abort();
+    };
   }, [location, loadWeather]);
 
   /* ---------------- RADAR FEED ---------------- */
