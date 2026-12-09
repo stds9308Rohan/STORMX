@@ -1,21 +1,14 @@
-
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   MapContainer,
   TileLayer,
-  Circle,
   useMap,
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
-type Layer =
-  | "radar"
-  | "satellite"
-  | "temperature"
-  | "rainfall"
-  | "wind";
+type Layer = "radar" | "satellite" | "temperature" | "rainfall" | "wind";
 
 type Weather = {
   temperature: number;
@@ -65,27 +58,60 @@ type RadarFrame = {
   path: string;
 };
 
-type GridPoint = {
-  lat: number;
-  lon: number;
-  temperature: number;
-  precipitation: number;
-  wind: number;
+/* A rectangular lat/lon box (what the user currently sees on the map). */
+type Viewport = {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+};
+
+/*
+  Regular lat/lon grid of weather values.
+  Row 0 = southern edge, column 0 = western edge.
+  index = row * cols + col
+
+  A future backend only has to return this same shape
+  (see fetchWeatherGrid below) and nothing else needs to change.
+*/
+type WeatherGrid = {
+  latMin: number;
+  lonMin: number;
+  dLat: number;
+  dLon: number;
+  rows: number;
+  cols: number;
+  temperature: Float32Array;
+  precipitation: Float32Array;
+  wind: Float32Array;
+  fetchedAt: number;
 };
 
 const OPEN_METEO_BASE = "https://api.open-meteo.com/v1/forecast";
-const AIR_QUALITY_BASE =
-  "https://air-quality-api.open-meteo.com/v1/air-quality";
-const GEOCODING_BASE =
-  "https://geocoding-api.open-meteo.com/v1/search";
-const RAINVIEWER_BASE =
-  "https://api.rainviewer.com/public/weather-maps.json";
+const AIR_QUALITY_BASE = "https://air-quality-api.open-meteo.com/v1/air-quality";
+const GEOCODING_BASE = "https://geocoding-api.open-meteo.com/v1/search";
+const RAINVIEWER_BASE = "https://api.rainviewer.com/public/weather-maps.json";
 
 const DARK_BASEMAP =
   "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
 
 const SATELLITE_BASEMAP =
   "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+
+/* -------------------------------------------------------
+   WEATHER GRID SETTINGS
+   The grid always covers the visible map (plus a margin),
+   so zoomed out = whole world, zoomed in = more detail.
+   Every grid point counts as one Open-Meteo API call, so
+   GRID_COLS * GRID_ROWS is the cost of one refresh.
+------------------------------------------------------- */
+
+const GRID_COLS = 20;
+const GRID_ROWS = 12;
+const GRID_CHUNK = 100; // locations per HTTP request
+const GRID_PAD = 0.25; // extra margin around the visible map
+const GRID_MAX_AGE = 15 * 60 * 1000; // refresh data after 15 minutes
+const MAX_LAT = 85;
 
 function MapController({ location }: { location: [number, number] }) {
   const map = useMap();
@@ -97,18 +123,530 @@ function MapController({ location }: { location: [number, number] }) {
   return null;
 }
 
+/* Reports the visible map area whenever the user pans or zooms. */
+function ViewportWatcher({ onChange }: { onChange: (viewport: Viewport) => void }) {
+  const map = useMap();
+
+  useEffect(() => {
+    const report = () => {
+      const bounds = map.getBounds();
+
+      onChange({
+        south: bounds.getSouth(),
+        west: bounds.getWest(),
+        north: bounds.getNorth(),
+        east: bounds.getEast(),
+      });
+    };
+
+    report();
+    map.on("moveend", report);
+
+    return () => {
+      map.off("moveend", report);
+    };
+  }, [map, onChange]);
+
+  return null;
+}
+
+/* -------------------------------------------------------
+   WEATHER GRID LOADING
+------------------------------------------------------- */
+
+function gridBoundsFor(viewport: Viewport) {
+  const padLat = (viewport.north - viewport.south) * GRID_PAD;
+  const padLon = (viewport.east - viewport.west) * GRID_PAD;
+
+  return {
+    south: Math.max(-MAX_LAT, viewport.south - padLat),
+    north: Math.min(MAX_LAT, viewport.north + padLat),
+    west: Math.max(-180, viewport.west - padLon),
+    east: Math.min(180, viewport.east + padLon),
+  };
+}
+
+/* True when the grid we already have is still good enough for this view. */
+function gridIsFresh(grid: WeatherGrid, viewport: Viewport) {
+  if (Date.now() - grid.fetchedAt > GRID_MAX_AGE) return false;
+
+  const tolerance = 0.01;
+  const gridNorth = grid.latMin + (grid.rows - 1) * grid.dLat;
+  const gridEast = grid.lonMin + (grid.cols - 1) * grid.dLon;
+
+  const covers =
+    Math.max(-MAX_LAT, viewport.south) >= grid.latMin - tolerance &&
+    Math.min(MAX_LAT, viewport.north) <= gridNorth + tolerance &&
+    Math.max(-180, viewport.west) >= grid.lonMin - tolerance &&
+    Math.min(180, viewport.east) <= gridEast + tolerance;
+
+  if (!covers) return false;
+
+  // Zoomed in a lot since the last fetch -> grid is too coarse, load a finer one.
+  const needed = gridBoundsFor(viewport);
+  const neededDLon = (needed.east - needed.west) / (GRID_COLS - 1);
+
+  return grid.dLon <= neededDLon * 1.6;
+}
+
+function fillGaps(values: Float32Array) {
+  let sum = 0;
+  let count = 0;
+
+  for (const value of values) {
+    if (Number.isFinite(value)) {
+      sum += value;
+      count++;
+    }
+  }
+
+  const mean = count ? sum / count : 0;
+
+  for (let i = 0; i < values.length; i++) {
+    if (!Number.isFinite(values[i])) values[i] = mean;
+  }
+}
+
+/*
+  BACKEND SWAP POINT
+  ------------------
+  Today this calls Open-Meteo straight from the browser.
+  When your backend is ready, replace the body of this function with
+  a single fetch to your own endpoint that returns a WeatherGrid for
+  the requested bounds. The map and colour code stay untouched.
+*/
+async function fetchWeatherGrid(
+  viewport: Viewport,
+  signal: AbortSignal
+): Promise<WeatherGrid> {
+  const bounds = gridBoundsFor(viewport);
+
+  const dLat = (bounds.north - bounds.south) / (GRID_ROWS - 1);
+  const dLon = (bounds.east - bounds.west) / (GRID_COLS - 1);
+
+  const lats: number[] = [];
+  const lons: number[] = [];
+
+  for (let row = 0; row < GRID_ROWS; row++) {
+    for (let col = 0; col < GRID_COLS; col++) {
+      lats.push(Number((bounds.south + row * dLat).toFixed(2)));
+      lons.push(Number((bounds.west + col * dLon).toFixed(2)));
+    }
+  }
+
+  const total = lats.length;
+  const starts: number[] = [];
+
+  for (let i = 0; i < total; i += GRID_CHUNK) starts.push(i);
+
+  const responses = await Promise.all(
+    starts.map(async (start) => {
+      const end = Math.min(total, start + GRID_CHUNK);
+
+      const params = new URLSearchParams({
+        latitude: lats.slice(start, end).join(","),
+        longitude: lons.slice(start, end).join(","),
+        current: "temperature_2m,precipitation,wind_speed_10m",
+      });
+
+      const response = await fetch(`${OPEN_METEO_BASE}?${params}`, { signal });
+
+      if (!response.ok) throw new Error("Grid data unavailable");
+
+      const data = await response.json();
+
+      return (Array.isArray(data) ? data : [data]) as any[];
+    })
+  );
+
+  // Open-Meteo keeps the request order, so match by position, not by returned lat/lon.
+  const records = responses.flat();
+
+  if (records.length !== total) throw new Error("Incomplete grid response");
+
+  const temperature = new Float32Array(total);
+  const precipitation = new Float32Array(total);
+  const wind = new Float32Array(total);
+
+  records.forEach((record, index) => {
+    temperature[index] = Number(record?.current?.temperature_2m);
+    precipitation[index] = Number(record?.current?.precipitation);
+    wind[index] = Number(record?.current?.wind_speed_10m);
+  });
+
+  fillGaps(temperature);
+  fillGaps(precipitation);
+  fillGaps(wind);
+
+  return {
+    latMin: bounds.south,
+    lonMin: bounds.west,
+    dLat,
+    dLon,
+    rows: GRID_ROWS,
+    cols: GRID_COLS,
+    temperature,
+    precipitation,
+    wind,
+    fetchedAt: Date.now(),
+  };
+}
+
+/* -------------------------------------------------------
+   COLOUR BANDS
+   Temperature runs -40°C (purple) to 50°C (dark red).
+------------------------------------------------------- */
+
+type HeatLayer = "temperature" | "rainfall" | "wind";
+
+const COLOR_STOPS: Record<HeatLayer, { value: number; color: [number, number, number] }[]> = {
+  temperature: [
+    { value: -40, color: [76, 29, 149] }, // extreme cold: deep purple
+    { value: -30, color: [124, 58, 237] }, // violet
+    { value: -20, color: [79, 70, 229] }, // indigo
+    { value: -10, color: [37, 99, 235] }, // blue
+    { value: 0, color: [14, 165, 233] }, // sky blue
+    { value: 8, color: [6, 182, 212] }, // cyan
+    { value: 14, color: [34, 197, 94] }, // green
+    { value: 20, color: [163, 230, 53] }, // lime
+    { value: 25, color: [250, 204, 21] }, // yellow
+    { value: 30, color: [249, 115, 22] }, // orange
+    { value: 35, color: [239, 68, 68] }, // red
+    { value: 40, color: [185, 28, 28] }, // strong red
+    { value: 45, color: [127, 29, 29] }, // very hot
+    { value: 50, color: [88, 10, 10] }, // extreme heat: dark red
+  ],
+  rainfall: [
+    { value: 0, color: [35, 90, 210] },
+    { value: 0.5, color: [0, 190, 255] },
+    { value: 2, color: [0, 220, 165] },
+    { value: 5, color: [90, 230, 55] },
+    { value: 10, color: [245, 220, 30] },
+    { value: 20, color: [255, 125, 25] },
+    { value: 35, color: [240, 35, 55] },
+    { value: 50, color: [190, 35, 210] },
+  ],
+  wind: [
+    { value: 0, color: [35, 80, 210] },
+    { value: 5, color: [0, 190, 255] },
+    { value: 10, color: [0, 220, 175] },
+    { value: 20, color: [80, 225, 65] },
+    { value: 30, color: [225, 230, 35] },
+    { value: 40, color: [255, 155, 25] },
+    { value: 55, color: [245, 55, 45] },
+    { value: 70, color: [195, 30, 180] },
+  ],
+};
+
+const TEMP_MIN = COLOR_STOPS.temperature[0].value;
+const TEMP_MAX = COLOR_STOPS.temperature[COLOR_STOPS.temperature.length - 1].value;
+const TEMP_TICKS = [-40, -30, -20, -10, 0, 10, 20, 30, 40, 50];
+
+const TEMP_GRADIENT = `linear-gradient(90deg, ${COLOR_STOPS.temperature
+  .map(
+    (stop) =>
+      `rgb(${stop.color.join(",")}) ${((stop.value - TEMP_MIN) / (TEMP_MAX - TEMP_MIN)) * 100}%`
+  )
+  .join(", ")})`;
+
+function interpolateColor(value: number, layer: HeatLayer): [number, number, number] {
+  const stops = COLOR_STOPS[layer];
+
+  if (value <= stops[0].value) return stops[0].color;
+
+  if (value >= stops[stops.length - 1].value) {
+    return stops[stops.length - 1].color;
+  }
+
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+
+    if (value >= a.value && value <= b.value) {
+      const t = (value - a.value) / (b.value - a.value);
+
+      return [
+        Math.round(a.color[0] + (b.color[0] - a.color[0]) * t),
+        Math.round(a.color[1] + (b.color[1] - a.color[1]) * t),
+        Math.round(a.color[2] + (b.color[2] - a.color[2]) * t),
+      ];
+    }
+  }
+
+  return stops[0].color;
+}
+
+/* Pre-computed colour lookup table so drawing stays fast. */
+const LUT_SIZE = 512;
+const lutCache: Partial<Record<HeatLayer, Uint8ClampedArray>> = {};
+
+function getLut(layer: HeatLayer) {
+  const cached = lutCache[layer];
+
+  if (cached) return cached;
+
+  const stops = COLOR_STOPS[layer];
+  const min = stops[0].value;
+  const max = stops[stops.length - 1].value;
+  const lut = new Uint8ClampedArray(LUT_SIZE * 3);
+
+  for (let i = 0; i < LUT_SIZE; i++) {
+    const value = min + (i / (LUT_SIZE - 1)) * (max - min);
+    const [red, green, blue] = interpolateColor(value, layer);
+
+    lut[i * 3] = red;
+    lut[i * 3 + 1] = green;
+    lut[i * 3 + 2] = blue;
+  }
+
+  lutCache[layer] = lut;
+
+  return lut;
+}
+
+/* Smooth (Catmull-Rom) interpolation between four neighbouring grid values. */
+function cubic(p0: number, p1: number, p2: number, p3: number, t: number) {
+  return (
+    p1 +
+    0.5 *
+      t *
+      (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)))
+  );
+}
+
+function clampIndex(index: number, max: number) {
+  return index < 0 ? 0 : index > max ? max : index;
+}
+
+/* -------------------------------------------------------
+   GRID HEATMAP
+   Paints the weather grid over the whole visible map.
+   Every screen pixel is interpolated from the grid, so the
+   colours change smoothly across the map instead of showing
+   one flat colour.
+------------------------------------------------------- */
+
+function GridHeatmap({
+  grid,
+  layer,
+  opacity,
+}: {
+  grid: WeatherGrid | null;
+  layer: HeatLayer;
+  opacity: number;
+}) {
+  const map = useMap();
+
+  useEffect(() => {
+    const canvas = document.createElement("canvas");
+
+    canvas.className = "stormx-continuous-heatmap";
+    canvas.style.position = "absolute";
+    canvas.style.inset = "0";
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
+    canvas.style.pointerEvents = "none";
+    canvas.style.zIndex = "450";
+
+    map.getContainer().appendChild(canvas);
+
+    let animationFrame = 0;
+
+    const draw = () => {
+      cancelAnimationFrame(animationFrame);
+
+      animationFrame = requestAnimationFrame(() => {
+        const width = Math.max(1, map.getSize().x);
+        const height = Math.max(1, map.getSize().y);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+
+        const context = canvas.getContext("2d");
+
+        if (!context) return;
+
+        context.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (!grid || grid.rows < 2 || grid.cols < 2) return;
+
+        const values =
+          layer === "temperature"
+            ? grid.temperature
+            : layer === "rainfall"
+              ? grid.precipitation
+              : grid.wind;
+
+        const stops = COLOR_STOPS[layer];
+        const minValue = stops[0].value;
+        const maxValue = stops[stops.length - 1].value;
+        const lut = getLut(layer);
+
+        const rasterWidth = Math.max(160, Math.min(420, Math.round(width / 2)));
+        const rasterHeight = Math.max(110, Math.min(300, Math.round(height / 2)));
+
+        const raster = document.createElement("canvas");
+        raster.width = rasterWidth;
+        raster.height = rasterHeight;
+
+        const rasterContext = raster.getContext("2d");
+
+        if (!rasterContext) return;
+
+        const image = rasterContext.createImageData(rasterWidth, rasterHeight);
+        const pixels = image.data;
+
+        const maxRow = grid.rows - 1;
+        const maxCol = grid.cols - 1;
+
+        // Which grid columns each screen column falls on (longitude).
+        const colIndex = new Int32Array(rasterWidth * 4);
+        const colT = new Float32Array(rasterWidth);
+        const colOk = new Uint8Array(rasterWidth);
+
+        for (let x = 0; x < rasterWidth; x++) {
+          const lng = map.containerPointToLatLng([((x + 0.5) / rasterWidth) * width, 0]).lng;
+          const gx = (lng - grid.lonMin) / grid.dLon;
+
+          if (gx < -0.5 || gx > maxCol + 0.5) continue;
+
+          const clamped = Math.min(maxCol, Math.max(0, gx));
+          const base = Math.min(maxCol - 1, Math.floor(clamped));
+
+          colOk[x] = 1;
+          colT[x] = clamped - base;
+          colIndex[x * 4] = clampIndex(base - 1, maxCol);
+          colIndex[x * 4 + 1] = base;
+          colIndex[x * 4 + 2] = base + 1;
+          colIndex[x * 4 + 3] = clampIndex(base + 2, maxCol);
+        }
+
+        // Which grid rows each screen row falls on (latitude).
+        const rowIndex = new Int32Array(rasterHeight * 4);
+        const rowT = new Float32Array(rasterHeight);
+        const rowOk = new Uint8Array(rasterHeight);
+
+        for (let y = 0; y < rasterHeight; y++) {
+          const lat = map.containerPointToLatLng([0, ((y + 0.5) / rasterHeight) * height]).lat;
+          const gy = (lat - grid.latMin) / grid.dLat;
+
+          if (gy < -0.5 || gy > maxRow + 0.5) continue;
+
+          const clamped = Math.min(maxRow, Math.max(0, gy));
+          const base = Math.min(maxRow - 1, Math.floor(clamped));
+
+          rowOk[y] = 1;
+          rowT[y] = clamped - base;
+          rowIndex[y * 4] = clampIndex(base - 1, maxRow);
+          rowIndex[y * 4 + 1] = base;
+          rowIndex[y * 4 + 2] = base + 1;
+          rowIndex[y * 4 + 3] = clampIndex(base + 2, maxRow);
+        }
+
+        const baseAlpha = (opacity / 100) * 205;
+        const cols = grid.cols;
+
+        for (let y = 0; y < rasterHeight; y++) {
+          if (!rowOk[y]) continue;
+
+          const ty = rowT[y];
+          const o0 = rowIndex[y * 4] * cols;
+          const o1 = rowIndex[y * 4 + 1] * cols;
+          const o2 = rowIndex[y * 4 + 2] * cols;
+          const o3 = rowIndex[y * 4 + 3] * cols;
+
+          for (let x = 0; x < rasterWidth; x++) {
+            if (!colOk[x]) continue;
+
+            const k = x * 4;
+            const tx = colT[x];
+            const c0 = colIndex[k];
+            const c1 = colIndex[k + 1];
+            const c2 = colIndex[k + 2];
+            const c3 = colIndex[k + 3];
+
+            const v0 = cubic(values[o0 + c0], values[o0 + c1], values[o0 + c2], values[o0 + c3], tx);
+            const v1 = cubic(values[o1 + c0], values[o1 + c1], values[o1 + c2], values[o1 + c3], tx);
+            const v2 = cubic(values[o2 + c0], values[o2 + c1], values[o2 + c2], values[o2 + c3], tx);
+            const v3 = cubic(values[o3 + c0], values[o3 + c1], values[o3 + c2], values[o3 + c3], tx);
+
+            let value = cubic(v0, v1, v2, v3, ty);
+
+            if (layer !== "temperature") value = Math.max(0, value);
+
+            const position = Math.round(
+              ((Math.min(maxValue, Math.max(minValue, value)) - minValue) /
+                (maxValue - minValue)) *
+                (LUT_SIZE - 1)
+            );
+
+            let alpha = baseAlpha;
+
+            if (layer === "rainfall") {
+              // Keep dry areas transparent so only real precipitation shows.
+              alpha *= Math.max(0, Math.min(1, value / 1.2));
+            }
+
+            const index = (y * rasterWidth + x) * 4;
+
+            pixels[index] = lut[position * 3];
+            pixels[index + 1] = lut[position * 3 + 1];
+            pixels[index + 2] = lut[position * 3 + 2];
+            pixels[index + 3] = Math.round(Math.max(0, Math.min(225, alpha)));
+          }
+        }
+
+        rasterContext.putImageData(image, 0, 0);
+
+        context.save();
+        context.scale(dpr, dpr);
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = "high";
+        context.globalCompositeOperation = "source-over";
+        context.drawImage(raster, 0, 0, width, height);
+        context.restore();
+      });
+    };
+
+    map.on("move", draw);
+    map.on("zoom", draw);
+    map.on("resize", draw);
+    map.on("moveend", draw);
+    map.on("zoomend", draw);
+
+    draw();
+
+    return () => {
+      cancelAnimationFrame(animationFrame);
+      map.off("move", draw);
+      map.off("zoom", draw);
+      map.off("resize", draw);
+      map.off("moveend", draw);
+      map.off("zoomend", draw);
+
+      canvas.remove();
+    };
+  }, [map, grid, layer, opacity]);
+
+  return null;
+}
+
+/* -------------------------------------------------------
+   GENERAL COMPONENTS
+------------------------------------------------------- */
+
 function weatherDescription(code: number) {
   if (code === 0) return "Clear sky";
   if ([1, 2].includes(code)) return "Partly cloudy";
   if (code === 3) return "Overcast";
   if ([45, 48].includes(code)) return "Fog";
   if ([51, 53, 55, 56, 57].includes(code)) return "Drizzle";
-  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code))
-    return "Rain";
-  if ([71, 73, 75, 77, 85, 86].includes(code))
-    return "Snow";
-  if ([95, 96, 99].includes(code))
-    return "Thunderstorm";
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "Rain";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "Snow";
+  if ([95, 96, 99].includes(code)) return "Thunderstorm";
   return "Conditions unavailable";
 }
 
@@ -124,15 +662,8 @@ function formatHour(value: string) {
   });
 }
 
-function formatNumber(
-  value: number | null | undefined,
-  digits = 1
-) {
-  if (
-    value === null ||
-    value === undefined ||
-    !Number.isFinite(value)
-  ) {
+function formatNumber(value: number | null | undefined, digits = 1) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return "--";
   }
 
@@ -162,54 +693,15 @@ function Metric({
   );
 }
 
-function getGridColor(point: GridPoint, layer: Layer) {
-  if (layer === "rainfall") {
-    const value = point.precipitation;
-
-    if (value < 0.1) return "#35b5ed";
-    if (value < 1) return "#38e58c";
-    if (value < 3) return "#d7ed36";
-    if (value < 7) return "#ffbd38";
-    if (value < 15) return "#ff7138";
-    return "#e83cbd";
-  }
-
-  if (layer === "temperature") {
-    const value = point.temperature;
-
-    if (value < 0) return "#743dff";
-    if (value < 10) return "#318bff";
-    if (value < 20) return "#31d8d2";
-    if (value < 28) return "#4be36d";
-    if (value < 34) return "#f2dc36";
-    if (value < 39) return "#ff9637";
-    return "#ef4141";
-  }
-
-  const value = point.wind;
-
-  if (value < 10) return "#39d6c8";
-  if (value < 20) return "#42e36c";
-  if (value < 30) return "#d9e83b";
-  if (value < 40) return "#ffb638";
-  if (value < 55) return "#ff7138";
-  return "#df3cbd";
-}
-
-function getGridValue(point: GridPoint, layer: Layer) {
-  if (layer === "rainfall") return `${point.precipitation.toFixed(1)} mm`;
-  if (layer === "temperature") return `${point.temperature.toFixed(1)} °C`;
-  return `${point.wind.toFixed(1)} km/h`;
-}
+/* -------------------------------------------------------
+   MAIN STORMX RADAR & SATELLITE MODULE
+------------------------------------------------------- */
 
 export default function RadarSatellite() {
   const [layer, setLayer] = useState<Layer>("radar");
   const [opacity, setOpacity] = useState(78);
 
-  const [location, setLocation] = useState<[number, number]>([
-    19.076,
-    72.8777,
-  ]);
+  const [location, setLocation] = useState<[number, number]>([19.076, 72.8777]);
 
   const [search, setSearch] = useState("Mumbai");
   const [searching, setSearching] = useState(false);
@@ -223,18 +715,21 @@ export default function RadarSatellite() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const [radarHost, setRadarHost] = useState(
-    "https://tilecache.rainviewer.com"
-  );
+  const [radarHost, setRadarHost] = useState("https://tilecache.rainviewer.com");
   const [radarFrames, setRadarFrames] = useState<RadarFrame[]>([]);
   const [frameIndex, setFrameIndex] = useState(0);
   const [radarLoading, setRadarLoading] = useState(true);
   const [radarError, setRadarError] = useState("");
   const [playing, setPlaying] = useState(false);
 
-  const [gridPoints, setGridPoints] = useState<GridPoint[]>([]);
+  const [viewport, setViewport] = useState<Viewport | null>(null);
+  const [grid, setGrid] = useState<WeatherGrid | null>(null);
   const [gridLoading, setGridLoading] = useState(false);
   const [gridError, setGridError] = useState("");
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const gridRef = useRef<WeatherGrid | null>(null);
+  gridRef.current = grid;
 
   const [activeSection, setActiveSection] = useState("DASHBOARD");
   const [assistantQuestion, setAssistantQuestion] = useState("");
@@ -243,6 +738,13 @@ export default function RadarSatellite() {
   );
 
   const currentRadarFrame = radarFrames[frameIndex] ?? null;
+
+  const isHeatLayer =
+    layer === "temperature" || layer === "rainfall" || layer === "wind";
+
+  const gridCount = grid ? grid.rows * grid.cols : 0;
+
+  /* ---------------- WEATHER DATA ---------------- */
 
   const loadWeather = useCallback(
     async (lat: number, lon: number, signal: AbortSignal) => {
@@ -255,17 +757,13 @@ export default function RadarSatellite() {
           longitude: String(lon),
           current:
             "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,cloud_cover,pressure_msl,surface_pressure,wind_speed_10m,wind_direction_10m,visibility",
-          hourly:
-            "temperature_2m,precipitation_probability,wind_speed_10m",
-          daily:
-            "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
+          hourly: "temperature_2m,precipitation_probability,wind_speed_10m",
+          daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
           forecast_days: "7",
           timezone: "auto",
         });
 
-        const response = await fetch(`${OPEN_METEO_BASE}?${params}`, {
-          signal,
-        });
+        const response = await fetch(`${OPEN_METEO_BASE}?${params}`, { signal });
 
         if (!response.ok) throw new Error("Weather request failed");
 
@@ -274,8 +772,7 @@ export default function RadarSatellite() {
 
         if (!current) throw new Error("Current weather is missing");
 
-        const pressure =
-          current.pressure_msl ?? current.surface_pressure;
+        const pressure = current.pressure_msl ?? current.surface_pressure;
 
         setWeather({
           temperature: current.temperature_2m,
@@ -283,8 +780,7 @@ export default function RadarSatellite() {
           wind: current.wind_speed_10m,
           pressure: pressure ?? 0,
           precipitation: current.precipitation ?? 0,
-          apparentTemperature:
-            current.apparent_temperature ?? current.temperature_2m,
+          apparentTemperature: current.apparent_temperature ?? current.temperature_2m,
           cloudCover: current.cloud_cover ?? 0,
           windDirection: current.wind_direction_10m ?? 0,
           visibility: current.visibility ?? null,
@@ -295,31 +791,24 @@ export default function RadarSatellite() {
         const hourlyData = data.hourly;
 
         setHourly(
-          (hourlyData?.time ?? []).slice(0, 24).map(
-            (time: string, index: number) => ({
-              time,
-              temperature:
-                hourlyData.temperature_2m?.[index] ?? 0,
-              precipitationProbability:
-                hourlyData.precipitation_probability?.[index] ?? 0,
-              wind: hourlyData.wind_speed_10m?.[index] ?? 0,
-            })
-          )
+          (hourlyData?.time ?? []).slice(0, 24).map((time: string, index: number) => ({
+            time,
+            temperature: hourlyData.temperature_2m?.[index] ?? 0,
+            precipitationProbability: hourlyData.precipitation_probability?.[index] ?? 0,
+            wind: hourlyData.wind_speed_10m?.[index] ?? 0,
+          }))
         );
 
         const dailyData = data.daily;
 
         setDaily(
-          (dailyData?.time ?? []).map(
-            (date: string, index: number) => ({
-              date,
-              max: dailyData.temperature_2m_max?.[index] ?? 0,
-              min: dailyData.temperature_2m_min?.[index] ?? 0,
-              precipitationProbability:
-                dailyData.precipitation_probability_max?.[index] ?? 0,
-              code: dailyData.weather_code?.[index] ?? -1,
-            })
-          )
+          (dailyData?.time ?? []).map((date: string, index: number) => ({
+            date,
+            max: dailyData.temperature_2m_max?.[index] ?? 0,
+            min: dailyData.temperature_2m_min?.[index] ?? 0,
+            precipitationProbability: dailyData.precipitation_probability_max?.[index] ?? 0,
+            code: dailyData.weather_code?.[index] ?? -1,
+          }))
         );
 
         try {
@@ -330,10 +819,7 @@ export default function RadarSatellite() {
             timezone: "auto",
           });
 
-          const airResponse = await fetch(
-            `${AIR_QUALITY_BASE}?${airParams}`,
-            { signal }
-          );
+          const airResponse = await fetch(`${AIR_QUALITY_BASE}?${airParams}`, { signal });
 
           if (!airResponse.ok) throw new Error("Air quality unavailable");
 
@@ -366,11 +852,14 @@ export default function RadarSatellite() {
 
   useEffect(() => {
     const controller = new AbortController();
+
     loadWeather(location[0], location[1], controller.signal);
+
     return () => controller.abort();
   }, [location, loadWeather]);
 
-  // Load the current RainViewer radar history.
+  /* ---------------- RADAR FEED ---------------- */
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -395,19 +884,14 @@ export default function RadarSatellite() {
         const frames: RadarFrame[] = (data.radar?.past ?? [])
           .filter(
             (frame: RadarFrame) =>
-              Number.isFinite(frame.time) &&
-              typeof frame.path === "string"
+              Number.isFinite(frame.time) && typeof frame.path === "string"
           )
-          .sort(
-            (a: RadarFrame, b: RadarFrame) => a.time - b.time
-          );
+          .sort((a: RadarFrame, b: RadarFrame) => a.time - b.time);
 
         setRadarFrames(frames);
         setFrameIndex(Math.max(0, frames.length - 1));
 
-        if (!frames.length) {
-          setRadarError("No recent radar frames are available.");
-        }
+        if (!frames.length) setRadarError("No recent radar frames are available.");
       } catch {
         if (!controller.signal.aborted) {
           setRadarFrames([]);
@@ -419,88 +903,53 @@ export default function RadarSatellite() {
     }
 
     loadRadar();
+
     return () => controller.abort();
   }, []);
 
-  // Build a 5 × 5 weather-model grid around the selected location.
-  // These circles are forecast-model values, not radar observations.
+  /* ---------------- WORLD WEATHER GRID ---------------- */
+
+  // Re-check the data every 5 minutes (it is only re-downloaded after 15).
   useEffect(() => {
+    const timer = window.setInterval(() => setRefreshTick((tick) => tick + 1), 5 * 60 * 1000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!isHeatLayer || !viewport) return;
+
+    const existing = gridRef.current;
+
+    // Current grid already covers this view and is recent: nothing to load.
+    if (existing && gridIsFresh(existing, viewport)) return;
+
     const controller = new AbortController();
 
-    async function loadGrid() {
+    const timer = window.setTimeout(async () => {
       setGridLoading(true);
       setGridError("");
 
       try {
-        const coordinates: { lat: number; lon: number }[] = [];
+        const next = await fetchWeatherGrid(viewport, controller.signal);
 
-        for (let row = -2; row <= 2; row++) {
-          for (let col = -2; col <= 2; col++) {
-            coordinates.push({
-              lat: Number((location[0] + row * 0.45).toFixed(3)),
-              lon: Number((location[1] + col * 0.45).toFixed(3)),
-            });
-          }
-        }
-
-        const params = new URLSearchParams({
-          latitude: coordinates.map((point) => point.lat).join(","),
-          longitude: coordinates.map((point) => point.lon).join(","),
-          current: "temperature_2m,precipitation,wind_speed_10m",
-          timezone: "auto",
-        });
-
-        const response = await fetch(`${OPEN_METEO_BASE}?${params}`, {
-          signal: controller.signal,
-        });
-
-        if (!response.ok) throw new Error("Grid data unavailable");
-
-        const result = await response.json();
-
-        if (controller.signal.aborted) return;
-
-        const records = Array.isArray(result) ? result : [result];
-
-        const points: GridPoint[] = records
-          .map((record: any) => ({
-            lat: Number(record.latitude),
-            lon: Number(record.longitude),
-            temperature: Number(
-              record.current?.temperature_2m
-            ),
-            precipitation: Number(
-              record.current?.precipitation
-            ),
-            wind: Number(
-              record.current?.wind_speed_10m
-            ),
-          }))
-          .filter(
-            (point: GridPoint) =>
-              Number.isFinite(point.lat) &&
-              Number.isFinite(point.lon) &&
-              Number.isFinite(point.temperature) &&
-              Number.isFinite(point.precipitation) &&
-              Number.isFinite(point.wind)
-          );
-
-        setGridPoints(points);
-
-        if (!points.length) throw new Error("No grid observations");
+        if (!controller.signal.aborted) setGrid(next);
       } catch {
         if (!controller.signal.aborted) {
-          setGridPoints([]);
           setGridError("Weather model grid is currently unavailable.");
         }
       } finally {
         if (!controller.signal.aborted) setGridLoading(false);
       }
-    }
+    }, 500);
 
-    loadGrid();
-    return () => controller.abort();
-  }, [location]);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isHeatLayer, viewport, refreshTick]);
+
+  /* ---------------- RADAR PLAYBACK ---------------- */
 
   useEffect(() => {
     if (!playing || radarFrames.length < 2) return;
@@ -511,6 +960,7 @@ export default function RadarSatellite() {
           setPlaying(false);
           return current;
         }
+
         return current + 1;
       });
     }, 900);
@@ -518,8 +968,11 @@ export default function RadarSatellite() {
     return () => window.clearInterval(timer);
   }, [playing, radarFrames.length]);
 
+  /* ---------------- LOCATION SEARCH ---------------- */
+
   async function searchLocation() {
     const query = search.trim();
+
     if (!query || searching) return;
 
     setSearching(true);
@@ -534,6 +987,7 @@ export default function RadarSatellite() {
       });
 
       const response = await fetch(`${GEOCODING_BASE}?${params}`);
+
       if (!response.ok) throw new Error("Location search failed");
 
       const data = await response.json();
@@ -553,9 +1007,7 @@ export default function RadarSatellite() {
       }
 
       setPlaceName(
-        [result.name, result.admin1, result.country]
-          .filter(Boolean)
-          .join(", ")
+        [result.name, result.admin1, result.country].filter(Boolean).join(", ")
       );
 
       setLocation([result.latitude, result.longitude]);
@@ -603,9 +1055,9 @@ export default function RadarSatellite() {
   const layerDescription = {
     radar: "RAINVIEWER RADAR · OBSERVED PRECIPITATION",
     satellite: "ESRI WORLD IMAGERY · SATELLITE BASEMAP",
-    temperature: "OPEN-METEO · MODEL TEMPERATURE GRID",
-    rainfall: "OPEN-METEO · MODEL PRECIPITATION GRID",
-    wind: "OPEN-METEO · MODEL WIND SPEED GRID",
+    temperature: "OPEN-METEO · INTERPOLATED MODEL TEMPERATURE FIELD",
+    rainfall: "OPEN-METEO · INTERPOLATED MODEL PRECIPITATION FIELD",
+    wind: "OPEN-METEO · INTERPOLATED MODEL WIND FIELD",
   }[layer];
 
   const legend = {
@@ -616,31 +1068,27 @@ export default function RadarSatellite() {
       ["INTENSE", "#e83cbd"],
     ],
     rainfall: [
-      ["< 0.1 mm", "#35b5ed"],
-      ["1 mm", "#38e58c"],
-      ["3 mm", "#d7ed36"],
-      ["7 mm", "#ffbd38"],
-      ["> 15 mm", "#e83cbd"],
+      ["0.5 mm", "#00beff"],
+      ["2 mm", "#00dca5"],
+      ["5 mm", "#5ae637"],
+      ["10 mm", "#f5dc1e"],
+      ["> 20 mm", "#ff7d19"],
     ],
-    temperature: [
-      ["< 10°", "#318bff"],
-      ["20°", "#31d8d2"],
-      ["28°", "#4be36d"],
-      ["34°", "#f2dc36"],
-      ["> 39°", "#ef4141"],
-    ],
+    // Temperature uses the gradient colour band instead of dots.
+    temperature: [],
     wind: [
-      ["< 10", "#39d6c8"],
-      ["20", "#42e36c"],
-      ["30", "#d9e83b"],
-      ["40", "#ffb638"],
-      ["> 55", "#df3cbd"],
+      ["< 5", "#0050d2"],
+      ["10", "#00dcaf"],
+      ["20", "#50e141"],
+      ["30", "#e1e623"],
+      ["> 55", "#f5372d"],
     ],
     satellite: [],
   }[layer];
 
   function askAssistant() {
     const question = assistantQuestion.trim();
+
     if (!question) return;
 
     setAssistantAnswer(
@@ -768,9 +1216,6 @@ export default function RadarSatellite() {
           background:#061522dd; color:#75a9b9;
         }
         .map :global(.leaflet-control-attribution a) { color:var(--cyan); }
-        .map :global(.leaflet-pane.leaflet-overlay-pane svg) {
-          overflow:visible;
-        }
         .map-grid {
           pointer-events:none; position:absolute; z-index:450; inset:0;
           background:
@@ -796,6 +1241,16 @@ export default function RadarSatellite() {
         .legend-items { display:flex; flex-wrap:wrap; gap:9px; }
         .legend-item { display:flex; align-items:center; gap:4px; white-space:nowrap; }
         .legend-dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+
+        .temp-scale { width:320px; max-width:100%; padding:0 8px; box-sizing:border-box; }
+        .temp-bar {
+          height:11px; border-radius:6px; border:1px solid #ffffff2e;
+        }
+        .temp-ticks { position:relative; height:14px; margin-top:5px; }
+        .temp-ticks span {
+          position:absolute; top:0; transform:translateX(-50%);
+          font-size:8px; color:#9fc3d3; white-space:nowrap;
+        }
 
         .map-bottom { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px; }
         .metric-card {
@@ -1020,6 +1475,11 @@ export default function RadarSatellite() {
               zoom={5}
               minZoom={2}
               maxZoom={12}
+              maxBounds={[
+                [-85, -180],
+                [85, 180],
+              ]}
+              maxBoundsViscosity={1}
               className="map"
               style={{
                 height: "100%",
@@ -1028,20 +1488,18 @@ export default function RadarSatellite() {
               }}
             >
               <MapController location={location} />
+              <ViewportWatcher onChange={setViewport} />
 
               <TileLayer
                 key={layer === "satellite" ? "satellite" : "dark"}
-                url={
-                  layer === "satellite"
-                    ? SATELLITE_BASEMAP
-                    : DARK_BASEMAP
-                }
+                url={layer === "satellite" ? SATELLITE_BASEMAP : DARK_BASEMAP}
                 attribution={
                   layer === "satellite"
                     ? "Tiles © Esri"
                     : "Tiles © Esri — Sources: Esri, HERE, Garmin, OpenStreetMap contributors"
                 }
                 maxZoom={19}
+                noWrap
               />
 
               {layer === "radar" && radarUrl && (
@@ -1054,24 +1512,17 @@ export default function RadarSatellite() {
                   maxZoom={12}
                   tileSize={256}
                   zIndex={300}
+                  noWrap
                 />
               )}
 
-              {["rainfall", "temperature", "wind"].includes(layer) &&
-                gridPoints.map((point) => (
-                  <Circle
-                    key={`${point.lat}-${point.lon}-${layer}`}
-                    center={[point.lat, point.lon]}
-                    radius={28000}
-                    pathOptions={{
-                      color: getGridColor(point, layer),
-                      fillColor: getGridColor(point, layer),
-                      fillOpacity: (opacity / 100) * 0.68,
-                      opacity: 0.12,
-                      weight: 1,
-                    }}
-                  />
-                ))}
+              {isHeatLayer && (
+                <GridHeatmap
+                  grid={grid}
+                  layer={layer as HeatLayer}
+                  opacity={opacity}
+                />
+              )}
             </MapContainer>
 
             <div className="map-grid" />
@@ -1092,14 +1543,14 @@ export default function RadarSatellite() {
                   : layer === "satellite"
                     ? "SATELLITE IMAGERY BASEMAP ACTIVE"
                     : gridLoading
-                      ? "MODEL GRID: LOADING..."
+                      ? "MODEL FIELD: LOADING..."
                       : gridError
-                        ? "MODEL GRID: UNAVAILABLE"
-                        : `MODEL GRID: ${gridPoints.length} POINTS`}
+                        ? "MODEL FIELD: UNAVAILABLE"
+                        : `CONTINUOUS MODEL FIELD: ${gridCount} SAMPLES`}
               </span>
             </div>
 
-            {legend.length > 0 && (
+            {(layer === "temperature" || legend.length > 0) && (
               <div className="map-legend">
                 <div className="legend-title">
                   {layer === "radar"
@@ -1110,17 +1561,33 @@ export default function RadarSatellite() {
                         ? "MODEL TEMPERATURE · °C"
                         : "MODEL WIND SPEED · KM/H"}
                 </div>
-                <div className="legend-items">
-                  {legend.map(([label, color]) => (
-                    <span className="legend-item" key={label}>
-                      <i
-                        className="legend-dot"
-                        style={{ background: color }}
-                      />
-                      {label}
-                    </span>
-                  ))}
-                </div>
+
+                {layer === "temperature" ? (
+                  <div className="temp-scale">
+                    <div className="temp-bar" style={{ background: TEMP_GRADIENT }} />
+                    <div className="temp-ticks">
+                      {TEMP_TICKS.map((tick) => (
+                        <span
+                          key={tick}
+                          style={{
+                            left: `${((tick - TEMP_MIN) / (TEMP_MAX - TEMP_MIN)) * 100}%`,
+                          }}
+                        >
+                          {tick}°
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="legend-items">
+                    {legend.map(([label, color]) => (
+                      <span className="legend-item" key={label}>
+                        <i className="legend-dot" style={{ background: color }} />
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -1362,10 +1829,7 @@ export default function RadarSatellite() {
             >
               ≋ Wind
             </button>
-            <button
-              className="layer-button"
-              onClick={() => setOpacity(78)}
-            >
+            <button className="layer-button" onClick={() => setOpacity(78)}>
               ↻ Reset opacity
             </button>
           </div>
@@ -1387,8 +1851,9 @@ export default function RadarSatellite() {
               ? "RainViewer observed radar. Coverage and precipitation availability vary by region."
               : layer === "satellite"
                 ? "Esri satellite imagery basemap."
-                : "Coloured circles show Open-Meteo model values sampled on a local grid, not observed radar pixels."}
+                : "Continuous interpolated weather-model field. Colours are derived from Open-Meteo model samples."}
           </div>
+
           {gridError && <div className="error">{gridError}</div>}
         </div>
 
@@ -1429,17 +1894,14 @@ export default function RadarSatellite() {
                   setPlaying(false);
                   setFrameIndex((current) => Math.max(0, current - 1));
                 }}
-              >
-                PREV
+              >PREV
               </button>
               <button
                 className="action-button"
                 disabled={!radarFrames.length}
                 onClick={() => {
                   setPlaying(false);
-                  setFrameIndex((current) =>
-                    Math.min(radarFrames.length - 1, current + 1)
-                  );
+                  setFrameIndex((current) => Math.min(radarFrames.length - 1, current + 1));
                 }}
               >
                 NEXT
@@ -1601,7 +2063,7 @@ export default function RadarSatellite() {
           Radar frames loaded
         </span>
         <span>
-          <strong>{gridPoints.length || "--"}</strong>
+          <strong>{gridCount || "--"}</strong>
           Model grid points
         </span>
         <span>
