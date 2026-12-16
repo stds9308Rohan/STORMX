@@ -1,4 +1,7 @@
+from datetime import datetime, timezone
+
 from fastapi import Depends
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -9,6 +12,15 @@ from app.services.normalizer import normalize_weather
 from fastapi import APIRouter, HTTPException, Query
 
 from app.services.open_meteo import fetch_weather
+
+
+class GridCoordinate(BaseModel):
+    latitude: float = Field(ge=-85, le=85)
+    longitude: float = Field(ge=-180, le=180)
+
+
+class WeatherGridRequest(BaseModel):
+    points: list[GridCoordinate] = Field(min_length=1, max_length=100)
 
 router = APIRouter()
 
@@ -148,3 +160,88 @@ async def save_current_weather(
             status_code=500,
             detail="Unable to save weather observation to the database.",
         )
+
+@router.post("/weather/grid")
+async def get_weather_grid(request: WeatherGridRequest):
+    """
+    Return current modelled weather for up to 100 coordinates.
+
+    The frontend submits coordinate batches; Open-Meteo remains the live
+    upstream provider while STORMX owns the browser-facing API contract.
+    """
+    params = {
+        "latitude": ",".join(str(point.latitude) for point in request.points),
+        "longitude": ",".join(str(point.longitude) for point in request.points),
+        "current": "temperature_2m,precipitation,wind_speed_10m",
+        "timezone": "auto",
+        "temperature_unit": "celsius",
+        "wind_speed_unit": "kmh",
+        "precipitation_unit": "mm",
+    }
+
+    try:
+        timeout = httpx.Timeout(20.0, connect=10.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params=params,
+            )
+            response.raise_for_status()
+            payload = response.json()
+
+        records = payload if isinstance(payload, list) else [payload]
+        if len(records) != len(request.points):
+            raise HTTPException(
+                status_code=502,
+                detail="Weather provider returned an incomplete grid.",
+            )
+
+        grid_points = []
+        for requested_point, record in zip(request.points, records):
+            current = record.get("current") or {}
+            temperature = current.get("temperature_2m")
+            precipitation = current.get("precipitation")
+            wind = current.get("wind_speed_10m")
+
+            if temperature is None or precipitation is None or wind is None:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Weather provider returned incomplete current conditions.",
+                )
+
+            grid_points.append(
+                {
+                    "latitude": record.get("latitude", requested_point.latitude),
+                    "longitude": record.get("longitude", requested_point.longitude),
+                    "temperature": temperature,
+                    "precipitation": precipitation,
+                    "wind": wind,
+                }
+            )
+
+        return {
+            "status": "success",
+            "platform": "STORMX",
+            "data": {
+                "source": "Open-Meteo",
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "points": grid_points,
+            },
+        }
+
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="Weather grid request timed out.",
+        )
+    except httpx.HTTPStatusError:
+        raise HTTPException(
+            status_code=502,
+            detail="Weather provider returned an unsuccessful grid response.",
+        )
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to connect to the weather provider.",
+        )
+

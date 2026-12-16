@@ -9,19 +9,17 @@ router = APIRouter()
 
 @router.get("/health")
 async def health_check():
-    database_status = "connected"
+    database_status = "not_configured" if engine is None else "connected"
 
-    try:
-        with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
-    except Exception:
-        database_status = "disconnected"
+    if engine is not None:
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except Exception:
+            database_status = "disconnected"
 
-    overall_status = (
-        "operational"
-        if database_status == "connected"
-        else "degraded"
-    )
+    # The weather API remains operational when optional persistence is not configured.
+    overall_status = "degraded" if database_status == "disconnected" else "operational"
 
     return {
         "status": overall_status,
