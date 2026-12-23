@@ -82,10 +82,17 @@ type LocationWeather = {
   daily_7d: DailyPt[];
 };
 
+type ProjectCard = {
+  title: string;
+  category: string;
+  details: Record<string, string>;
+};
+
 type AssistantResponse = {
   intent: string;
   reply: string;
   highlights: string[];
+  project_card?: ProjectCard | null;
   locations: LocationWeather[];
   comparison?: {
     temp_diff_c: number;
@@ -549,18 +556,19 @@ async function clientFallbackQuery(message: string): Promise<AssistantResponse> 
 const INITIAL_MSG: ChatMessage = {
   id: "welcome",
   role: "assistant",
-  text: "STORMX AI Weather Agent online. Ask me for real-time weather, deep atmospheric metrics, air quality, 7-day forecasts, or comparisons for any city on Earth.",
+  text: "STORMX AI Agent online. Ask me about live weather anywhere on Earth OR anything about this project — tabs, frontend components, backend APIs, heatmaps, database, and how everything works.",
   data: {
     intent: "help",
-    reply: "Ask me for real-time weather, deep atmospheric metrics, air quality, 7-day forecasts, or comparisons for any city on Earth.",
+    reply: "Ask me about live weather anywhere on Earth OR anything about this project.",
     highlights: [],
     locations: [],
     suggestions: [
       "What is weather condition at New York?",
-      "Weather at Mumbai",
+      "What is Simulation Lab tab?",
+      "What components are used in frontend?",
+      "List all tabs in STORMX",
       "Compare Mumbai vs New York",
-      "Air quality in Delhi",
-      "7-day forecast for Tokyo",
+      "What heatmaps are available?",
     ],
     generated_at: new Date().toISOString(),
     data_source: "STORMX AI Ready",
@@ -692,6 +700,38 @@ export default function StormxAssistant() {
               <div className="sx-ai-bubble-user">{m.text}</div>
             ) : (
               <div className="sx-ai-bubble-bot">
+                {m.data?.project_card && (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                      paddingBottom: 7,
+                      marginBottom: 8,
+                      borderBottom: "1px solid rgba(54, 217, 245, 0.22)",
+                    }}
+                  >
+                    <strong style={{ fontFamily: "Orbitron, sans-serif", fontSize: 12, color: "#f3faff", letterSpacing: 0.8 }}>
+                      {m.data.project_card.title}
+                    </strong>
+                    <span
+                      style={{
+                        fontSize: 8.5,
+                        letterSpacing: 1.1,
+                        padding: "3px 7px",
+                        borderRadius: 3,
+                        color: "#36d9f5",
+                        border: "1px solid rgba(54,217,245,0.4)",
+                        background: "rgba(54,217,245,0.1)",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {m.data.project_card.category}
+                    </span>
+                  </div>
+                )}
+
                 <div>{m.text}</div>
 
                 {m.data?.highlights && m.data.highlights.length > 0 && (
@@ -700,6 +740,35 @@ export default function StormxAssistant() {
                       <li key={i}>{h}</li>
                     ))}
                   </ul>
+                )}
+
+                {m.data?.project_card?.details && (
+                  <div
+                    style={{
+                      marginTop: 9,
+                      border: "1px solid rgba(105,164,195,0.22)",
+                      borderRadius: 5,
+                      background: "rgba(6, 13, 22, 0.72)",
+                      padding: "6px 9px",
+                    }}
+                  >
+                    {Object.entries(m.data.project_card.details).map(([k, v]) => (
+                      <div
+                        key={k}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          fontSize: 9.5,
+                          padding: "4px 0",
+                          borderBottom: "1px dashed rgba(105,164,195,0.12)",
+                        }}
+                      >
+                        <span style={{ color: "#7ea0b4", whiteSpace: "nowrap" }}>{k}</span>
+                        <strong style={{ color: "#eef8fd", textAlign: "right", wordBreak: "break-word" }}>{v}</strong>
+                      </div>
+                    ))}
+                  </div>
                 )}
 
                 {m.data?.locations && m.data.locations.length > 0 && (
@@ -775,7 +844,7 @@ export default function StormxAssistant() {
         {loading && (
           <div className="sx-ai-thinking">
             <span className="sx-ai-pulse" />
-            Geocoding location · Fetching live weather &amp; AQI charts...
+            Analyzing query · Checking STORMX knowledge &amp; live telemetry...
           </div>
         )}
         <div ref={endRef} />
@@ -790,7 +859,7 @@ export default function StormxAssistant() {
       >
         <input
           className="sx-ai-input"
-          placeholder="Ask about any city (e.g. weather at New York)..."
+          placeholder="Ask about any city weather OR any STORMX tab/component..."
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={loading}

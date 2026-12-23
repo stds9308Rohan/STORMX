@@ -9,6 +9,8 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from app.services.project_knowledge import answer_project_question
+
 router = APIRouter()
 
 OPEN_METEO_FORECAST = "https://api.open-meteo.com/v1/forecast"
@@ -557,6 +559,23 @@ async def query_weather_assistant(req: AssistantQueryRequest):
     weather + 24h hourly + 7d forecast + air quality telemetry, and returns
     both a concise AI brief and structured statistical series for charts.
     """
+    # First check STORMX project, tabs, frontend/backend architecture & API knowledge
+    project_hit = answer_project_question(req.message)
+    if project_hit is not None:
+        return {
+            "status": "success",
+            "platform": "STORMX",
+            "intent": project_hit["intent"],
+            "reply": project_hit["reply"],
+            "highlights": project_hit["highlights"],
+            "project_card": project_hit["project_card"],
+            "locations": [],
+            "comparison": None,
+            "suggestions": project_hit["suggestions"],
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "data_source": "STORMX Codebase Knowledge Base",
+        }
+
     intent, names = _extract_locations(req.message)
 
     if intent == "help" or not names:
@@ -578,9 +597,10 @@ async def query_weather_assistant(req: AssistantQueryRequest):
             "comparison": None,
             "suggestions": [
                 "What is weather condition at New York?",
-                "Weather at Mumbai",
+                "What is Simulation Lab tab?",
+                "What components are used in frontend?",
+                "List all tabs in STORMX",
                 "Compare Mumbai vs New York",
-                "Air quality in Delhi",
             ],
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "data_source": "Open-Meteo Live + Air Quality API",
