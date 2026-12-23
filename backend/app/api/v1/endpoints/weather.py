@@ -245,3 +245,84 @@ async def get_weather_grid(request: WeatherGridRequest):
             detail="Unable to connect to the weather provider.",
         )
 
+
+from app.models import Location, WeatherObservation
+
+
+@router.get("/weather/history")
+def get_weather_history(
+    latitude: float = Query(..., ge=-85, le=85),
+    longitude: float = Query(..., ge=-180, le=180),
+    start: datetime = Query(...),
+    end: datetime = Query(...),
+    limit: int = Query(500, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
+    """Retrieve previously stored weather observations for a location."""
+
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Start and end must include timezone information.",
+        )
+
+    if start > end:
+        raise HTTPException(
+            status_code=400,
+            detail="Start time must be before end time.",
+        )
+
+    location_name = f"{latitude:.4f}, {longitude:.4f}"
+
+    location = (
+        db.query(Location)
+        .filter(Location.name == location_name)
+        .first()
+    )
+
+    if location is None:
+        return {
+            "status": "success",
+            "platform": "STORMX",
+            "count": 0,
+            "data": [],
+        }
+
+    observations = (
+        db.query(WeatherObservation)
+        .filter(
+            WeatherObservation.location_id == location.id,
+            WeatherObservation.observed_at >= start,
+            WeatherObservation.observed_at <= end,
+        )
+        .order_by(WeatherObservation.observed_at.desc())
+        .limit(limit)
+        .all()
+    )
+
+    return {
+        "status": "success",
+        "platform": "STORMX",
+        "location": {
+            "id": location.id,
+            "name": location.name,
+            "timezone": location.timezone,
+        },
+        "count": len(observations),
+        "data": [
+            {
+                "id": item.id,
+                "observed_at": item.observed_at.isoformat(),
+                "temperature_c": item.temperature_c,
+                "feels_like_c": item.feels_like_c,
+                "humidity_percent": item.humidity_percent,
+                "pressure_hpa": item.pressure_hpa,
+                "wind_speed_kmh": item.wind_speed_kmh,
+                "wind_direction_degrees": item.wind_direction_degrees,
+                "precipitation_mm": item.precipitation_mm,
+                "weather_code": item.weather_code,
+                "provider": item.provider,
+            }
+            for item in observations
+        ],
+    }

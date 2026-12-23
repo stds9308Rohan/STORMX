@@ -20,18 +20,19 @@ The project is developed as a modular platform: the frontend provides the missio
 
 The application is organized around the following workspaces:
 
-| Workspace | Purpose |
-|---|---|
-| Mission Control | Central operational dashboard |
-| Global Explorer | 3D globe and global geographic exploration |
-| 2D Weather Map | Interactive map-based weather exploration |
-| Cyclone Tracking | Workspace for tropical cyclone monitoring |
-| Tornado Tracking | Workspace for tornado-related monitoring |
-| Storm Observatory | Immersive 3D atmospheric visualization |
-| Radar & Satellite | Weather-imagery workspace |
-| Geographical Analysis | Geographic and spatial analysis |
-| Historical Archive | Historical weather-data workspace |
-| Simulation Lab | Experimental modelling and simulation workspace |
+| Workspace | Purpose | Status |
+|---|---|---|
+| Mission Control | Central operational dashboard with live weather & health telemetry | Live |
+| Global Explorer | 3D Cesium Earth globe and global geographic exploration | Live |
+| 2D Weather Map | Interactive Leaflet weather map with live observations & layers | Live |
+| Cyclone Tracking | Live tropical cyclones (NASA EONET), storm tracks & isobars | Live |
+| Tornado Tracking | Severe tornado alerts (NWS), CAPE, wind shear & pressure field | Live |
+| Storm Observatory | Immersive Three.js WebGPU/WebGL 3D atmospheric visualization | Simulation |
+| Radar & Satellite | RainViewer radar playback, satellite imagery & weather heatmaps | Live |
+| Geographical Analysis | 10-layer heatmap observatory, wind vectors, elevation transect & buffers | Live |
+| Historical Archive | Open-Meteo ERA5 reanalysis archive, climate matrix & DB vault sync | Live |
+| Simulation Lab | Holland-profile vortex simulator, rainband canvas & SST warming delta | Simulation |
+| GIS Layer Manager | Live Leaflet GIS viewport, GeoJSON import/rendering & measure tools | Live |
 
 > **Development note:** The platform is actively under development. The availability and data depth of individual workspaces may vary; some screens and analytical capabilities are still being implemented.
 
@@ -131,7 +132,16 @@ The backend root endpoint is available at:
 - Health: http://127.0.0.1:8000/api/v1/health
 - Interactive API documentation: http://127.0.0.1:8000/docs
 
-Live current conditions are available through `GET /api/v1/weather`; the map heatmap uses `POST /api/v1/weather/grid` for coordinate batches.
+Live current conditions are available through `GET /api/v1/weather`; the map heatmap uses `POST /api/v1/weather/grid` and the 10-layer observatory uses `POST /api/v1/weather/observatory-grid`. Additional observatory endpoints include:
+
+- `GET /api/v1/observatory/stations` — global benchmark observatory stations
+- `GET /api/v1/weather/archive` — Open-Meteo Historical Reanalysis archive & summary metrics
+- `GET /api/v1/weather/history` — stored PostgreSQL observation history
+- `GET /api/v1/geospatial/distance` — great-circle distance and bearing
+- `GET /api/v1/geospatial/bounding-box` — geographic bounding box
+- `GET /api/v1/geospatial/area-summary` — spherical cap area, perimeter, and cardinal bounds
+- `GET /api/v1/geospatial/elevation-profile` — great-circle terrain elevation transect
+- `POST /api/v1/simulation/cyclone` — analytical Holland-profile cyclone simulation
 
 ### 3. Configure the frontend
 
@@ -166,7 +176,7 @@ npm run start
 
 ## Current development status
 
-STORMX is under active development. The 2D Weather Map and Radar & Satellite current-weather/heatmap requests are routed through the FastAPI backend to Open-Meteo. The database remains optional for live weather display; persistence, historical archives, additional provider integrations and ML workflows will be added incrementally.
+All 10 STORMX operational workspaces are implemented and wired into Mission Control. Live weather, radar/satellite, cyclone/tornado tracking, multi-layer geographical heatmaps, geodesic elevation profiling, and historical climate reanalysis run end-to-end through the FastAPI backend (with graceful direct-feed fallbacks when PostgreSQL or the local API server is not configured). The Storm Observatory 3D viewer and Simulation Lab are explicitly labelled as `SIMULATION` mode.
 
 ## Project direction
 

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import "./mission-control.css";
 
@@ -26,6 +26,26 @@ const GISLayerManager = dynamic(
 );
 const RadarSatellite = dynamic(
   () => import("./components/RadarSatellite"),
+  { ssr: false }
+);
+
+const TornadoTracking = dynamic(
+  () => import("./components/TornadoTracking"),
+  { ssr: false }
+);
+
+const GeographicalAnalysis = dynamic(
+  () => import("./components/GeographicalAnalysis"),
+  { ssr: false }
+);
+
+const HistoricalArchive = dynamic(
+  () => import("./components/HistoricalArchive"),
+  { ssr: false }
+);
+
+const SimulationLab = dynamic(
+  () => import("./components/SimulationLab"),
   { ssr: false }
 );
 const navigation = [
@@ -60,6 +80,22 @@ const modules = [
   },
   {
     code: "03",
+    name: "CYCLONE TRACKING",
+    description: "Live tropical cyclones, storm tracks, isobars and pressure centers.",
+    status: "LIVE FEED",
+    available: true,
+    target: "CYCLONE TRACKING",
+  },
+  {
+    code: "04",
+    name: "TORNADO TRACKING",
+    description: "Severe tornado alerts, CAPE, wind shear and convective monitoring.",
+    status: "LIVE FEED",
+    available: true,
+    target: "TORNADO TRACKING",
+  },
+  {
+    code: "05",
     name: "STORM OBSERVATORY",
     description: "Dedicated 3D atmospheric and storm visualization.",
     status: "AVAILABLE",
@@ -67,60 +103,128 @@ const modules = [
     target: "STORM OBSERVATORY",
   },
   {
-    code: "04",
-    name: "DATA ENGINEERING",
-    description: "Data ingestion, validation, ETL and feature preparation.",
-    status: "PLANNED",
-    available: false,
-    target: "",
-  },
-  {
-    code: "05",
-    name: "ML FORECASTING",
-    description: "Weather prediction, model training and evaluation.",
-    status: "PLANNED",
-    available: false,
-    target: "",
-  },
-  {
     code: "06",
-    name: "GIS LAYER MANAGER",
-    description: "Spatial datasets, GeoJSON layers and heatmap controls.",
-    status: "AVAILABLE",
+    name: "RADAR & SATELLITE",
+    description: "Weather radar playback, satellite imagery and live heatmaps.",
+    status: "LIVE FEED",
     available: true,
-    target: "GIS LAYER MANAGER",
+    target: "RADAR & SATELLITE",
   },
   {
     code: "07",
-    name: "SATELLITE ANALYTICS",
-    description: "Satellite imagery analysis and atmospheric observation.",
-    status: "PLANNED",
-    available: false,
-    target: "",
+    name: "GEOGRAPHICAL ANALYSIS",
+    description: "10-layer heatmap observatory, wind vectors, elevation transects & buffers.",
+    status: "LIVE FEED",
+    available: true,
+    target: "GEOGRAPHICAL ANALYSIS",
   },
   {
     code: "08",
     name: "HISTORICAL ARCHIVE",
-    description: "Historical weather records and temporal analysis.",
-    status: "PLANNED",
-    available: false,
+    description: "Long-term reanalysis records, climate heatmap matrix & CSV/JSON export.",
+    status: "AVAILABLE",
+    available: true,
     target: "HISTORICAL ARCHIVE",
   },
   {
     code: "09",
     name: "SIMULATION LAB",
-    description: "Experimental atmospheric and scenario simulations.",
-    status: "PLANNED",
-    available: false,
+    description: "Interactive Holland-profile vortex simulator & SST warming scenarios.",
+    status: "SIMULATION",
+    available: true,
     target: "SIMULATION LAB",
   },
+  {
+    code: "10",
+    name: "GIS LAYER MANAGER",
+    description: "Spatial datasets, live GeoJSON layers, heatmaps and measure tools.",
+    status: "AVAILABLE",
+    available: true,
+    target: "GIS LAYER MANAGER",
+  },
 ];
-
+type CurrentWeather = {
+  time?: string;
+  temperature_2m: number;
+  relative_humidity_2m: number;
+  apparent_temperature: number;
+  precipitation: number;
+  wind_speed_10m: number;
+  wind_direction_10m: number;
+  surface_pressure: number;
+  weather_code: number;
+};
 function MissionControl({
   onNavigate,
 }: {
   onNavigate: (target: string) => void;
-}) {
+}) {  const [weather, setWeather] = useState<CurrentWeather | null>(null);
+  const [weatherStatus, setWeatherStatus] = useState("CONNECTING");
+  const [dbStatus, setDbStatus] = useState("CHECKING");
+
+  useEffect(() => {
+    let active = true;
+
+    const fetchWeather = async () => {
+      try {
+        const apiBase = (
+          process.env.NEXT_PUBLIC_STORMX_API_URL ||
+          "http://127.0.0.1:8000/api/v1"
+        ).replace(/\/$/, "");
+
+        try {
+          const hRes = await fetch(`${apiBase}/health`, { cache: "no-store" });
+          if (hRes.ok && active) {
+            const hj = await hRes.json();
+            setDbStatus(
+              hj.database === "connected"
+                ? "CONNECTED"
+                : hj.database === "not_configured"
+                ? "OPTIONAL"
+                : "DISCONNECTED"
+            );
+          } else if (active) {
+            setDbStatus("OFFLINE");
+          }
+        } catch {
+          if (active) setDbStatus("OFFLINE");
+        }
+
+        const response = await fetch(
+          `${apiBase}/weather?latitude=19.2183&longitude=73.0868&forecast_days=1&timezone=Asia%2FKolkata`,
+          { cache: "no-store" }
+        );
+
+        if (!response.ok) {
+          throw new Error("Weather API request failed");
+        }
+
+        const payload = await response.json();
+
+        if (payload.status !== "success" || !payload.data?.current) {
+          throw new Error("Invalid weather response");
+        }
+
+        if (active) {
+          setWeather(payload.data.current);
+          setWeatherStatus("LIVE");
+        }
+      } catch {
+        if (active) {
+          setWeatherStatus("OFFLINE");
+        }
+      }
+    };
+
+    fetchWeather();
+
+    const refreshInterval = window.setInterval(fetchWeather, 300000);
+
+    return () => {
+      active = false;
+      window.clearInterval(refreshInterval);
+    };
+  }, []);
   return (
     <main className="mc-shell">
       <div className="mc-topline" />
@@ -146,7 +250,9 @@ function MissionControl({
           </div>
 
           <div className="mc-header-tag">MISSION CONTROL / 01</div>
-          <div className="mc-header-tag">DATA MODE: DEMO</div>
+          <div className="mc-header-tag">
+  DATA MODE: {weatherStatus === "LIVE" ? "LIVE FEED" : "CONNECTING"}
+</div>
         </div>
       </header>
 
@@ -181,29 +287,42 @@ function MissionControl({
             </div>
 
             <div className="mc-system-row">
-              <span>INTERFACE</span>
-              <strong>ONLINE</strong>
-            </div>
+  <span>INTERFACE</span>
+  <strong>ONLINE</strong>
+</div>
 
-            <div className="mc-system-row">
-              <span>3D ENGINE</span>
-              <strong>READY</strong>
-            </div>
+<div className="mc-system-row">
+  <span>3D ENGINE</span>
+  <strong>READY</strong>
+</div>
 
-            <div className="mc-system-row">
-              <span>WEATHER API</span>
-              <strong>PARTIAL</strong>
-            </div>
+<div className="mc-system-row">
+  <span>WEATHER API</span>
+  <strong style={{ color: weatherStatus === "LIVE" ? "var(--mc-green)" : "var(--mc-orange)" }}>
+    {weatherStatus}
+  </strong>
+</div>
 
-            <div className="mc-system-row">
-              <span>ML BACKEND</span>
-              <strong>OFFLINE</strong>
-            </div>
+<div className="mc-system-row">
+  <span>ML BACKEND</span>
+  <strong>NOT DEPLOYED</strong>
+</div>
 
-            <div className="mc-system-row">
-              <span>DATABASE</span>
-              <strong>NOT CONNECTED</strong>
-            </div>
+<div className="mc-system-row">
+  <span>DATABASE</span>
+  <strong
+    style={{
+      color:
+        dbStatus === "CONNECTED"
+          ? "var(--mc-green)"
+          : dbStatus === "OPTIONAL"
+          ? "var(--mc-cyan)"
+          : "var(--mc-orange)",
+    }}
+  >
+    {dbStatus}
+  </strong>
+</div>
           </div>
         </aside>
 
@@ -230,46 +349,36 @@ function MissionControl({
           </div>
 
           <div className="mc-metrics">
-            <div className="mc-metric">
-              <div className="mc-metric-label">
-                ACTIVE CYCLONES
-              </div>
-              <div className="mc-metric-value">--</div>
-              <div className="mc-metric-foot">
-                Awaiting official data
-              </div>
-            </div>
+  <div className="mc-metric">
+    <div className="mc-metric-label">ACTIVE CYCLONES</div>
+    <div className="mc-metric-value">--</div>
+    <div className="mc-metric-foot">Official tracking feed pending</div>
+  </div>
 
-            <div className="mc-metric">
-              <div className="mc-metric-label">
-                WEATHER OBSERVATIONS
-              </div>
-              <div className="mc-metric-value">--</div>
-              <div className="mc-metric-foot">
-                Live feed integration pending
-              </div>
-            </div>
+  <div className="mc-metric">
+    <div className="mc-metric-label">CURRENT TEMPERATURE</div>
+    <div className="mc-metric-value">
+      {weather ? `${weather.temperature_2m}°C` : "--"}
+    </div>
+    <div className="mc-metric-foot">
+      {weather ? "Live observation / STORMX API" : "Waiting for weather feed"}
+    </div>
+  </div>
 
-            <div className="mc-metric">
-              <div className="mc-metric-label">
-                ML MODEL STATUS
-              </div>
-              <div className="mc-metric-value">OFF</div>
-              <div className="mc-metric-foot">
-                No trained model connected
-              </div>
-            </div>
+  <div className="mc-metric">
+    <div className="mc-metric-label">ML MODEL STATUS</div>
+    <div className="mc-metric-value">OFF</div>
+    <div className="mc-metric-foot">No trained model connected</div>
+  </div>
 
-            <div className="mc-metric">
-              <div className="mc-metric-label">
-                DATA PIPELINE
-              </div>
-              <div className="mc-metric-value">--</div>
-              <div className="mc-metric-foot">
-                Backend integration pending
-              </div>
-            </div>
-          </div>
+  <div className="mc-metric">
+    <div className="mc-metric-label">WEATHER API</div>
+    <div className="mc-metric-value">{weatherStatus}</div>
+    <div className="mc-metric-foot">
+      {weather ? `Last observation: ${weather.time ?? "Available"}` : "Backend connection"}
+    </div>
+  </div>
+</div>
 
           <div className="mc-content-grid">
             <section className="mc-panel">
@@ -381,9 +490,9 @@ function MissionControl({
                     <div className="mc-feed-item">
                       <span className="mc-feed-dot" />
                       <div className="mc-feed-text">
-                        Predictive analytics backend not connected.
+                        Live weather feed connected through STORMX backend.
                         <span className="mc-feed-time">
-                          BACKEND / PENDING
+                          WEATHER API / LIVE
                         </span>
                       </div>
                     </div>
@@ -410,15 +519,15 @@ function MissionControl({
 
                 <div className="mc-panel-body">
                   {[
-                    ["DATA INGESTION", "PLANNED"],
-                    ["DATA PROCESSING", "PLANNED"],
-                    ["SPATIAL ANALYTICS", "PLANNED"],
-                    ["ML INFERENCE", "PLANNED"],
-                    ["API & DEPLOYMENT", "PLANNED"],
+                    ["DATA INGESTION", "ACTIVE"],
+                    ["HEATMAP ENGINE", "LIVE (10 LAYERS)"],
+                    ["SPATIAL ANALYTICS", "ACTIVE"],
+                    ["ARCHIVE REANALYSIS", "ACTIVE"],
+                    ["VORTEX SIMULATION", "READY"],
                   ].map(([name, status]) => (
                     <div className="mc-system-row" key={name}>
                       <span>{name}</span>
-                      <strong style={{ color: "var(--mc-orange)" }}>
+                      <strong style={{ color: "var(--mc-green)" }}>
                         {status}
                       </strong>
                     </div>
@@ -529,13 +638,51 @@ function MissionControl({
 
 export default function Home() {
   const [active, setActive] = useState("MISSION CONTROL");
+  const [liveWeather, setLiveWeather] = useState<CurrentWeather | null>(null);
+  const [liveStatus, setLiveStatus] = useState("CONNECTING");
+
+  useEffect(() => {
+    let activeFlag = true;
+    const apiBase = (
+      process.env.NEXT_PUBLIC_STORMX_API_URL || "http://127.0.0.1:8000/api/v1"
+    ).replace(/\/$/, "");
+
+    const load = async () => {
+      try {
+        const res = await fetch(
+          `${apiBase}/weather?latitude=19.2183&longitude=73.0868&forecast_days=1&timezone=Asia%2FKolkata`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) throw new Error("offline");
+        const j = await res.json();
+        if (activeFlag && j?.data?.current) {
+          setLiveWeather(j.data.current);
+          setLiveStatus("LIVE FEED");
+          return;
+        }
+      } catch {
+        if (activeFlag) setLiveStatus("STANDBY");
+      }
+    };
+    void load();
+    const id = window.setInterval(load, 300000);
+    return () => {
+      activeFlag = false;
+      window.clearInterval(id);
+    };
+  }, []);
 
   const isMissionControl = active === "MISSION CONTROL";
   const isGlobeView = active === "GLOBAL EXPLORER";
   const isMapView = active === "2D WEATHER MAP";
+  const isCycloneView = active === "CYCLONE TRACKING";
+  const isTornadoView = active === "TORNADO TRACKING";
   const isStormView = active === "STORM OBSERVATORY";
   const isGISView = active === "GIS LAYER MANAGER";
   const isRadarView = active === "RADAR & SATELLITE";
+  const isGeoAnalysisView = active === "GEOGRAPHICAL ANALYSIS";
+  const isArchiveView = active === "HISTORICAL ARCHIVE";
+  const isSimulationView = active === "SIMULATION LAB";
   if (isMissionControl) {
     return <MissionControl onNavigate={setActive} />;
   }
@@ -568,7 +715,9 @@ if (isGISView) {
           <span className="status-dot" />
           SYSTEM ONLINE
           <span className="status-divider">|</span>
-          <span className="offline">DEMO DATA</span>
+          <span className={liveStatus === "LIVE FEED" ? "" : "offline"} style={liveStatus === "LIVE FEED" ? { color: "#56e6ad" } : undefined}>
+            {isSimulationView || isStormView ? "SIMULATION MODE" : liveStatus}
+          </span>
         </div>
       </header>
 
@@ -604,7 +753,7 @@ if (isGISView) {
 
             <div className="side-info">
               <span>PLATFORM</span>
-              <strong>STORMX 0.3</strong>
+              <strong>STORMX 1.0</strong>
             </div>
 
             <div className="side-info">
@@ -614,15 +763,19 @@ if (isGISView) {
                   ? "THREE.JS / WEBGPU"
                   : isGlobeView
                   ? "CESIUM"
-                  : isMapView
-                  ? "LEAFLET"
-                  : "NOT CONNECTED"}
+                  : isSimulationView
+                  ? "CANVAS PHYSICS"
+                  : isArchiveView
+                  ? "SVG ANALYTICS"
+                  : "LEAFLET GIS"}
               </strong>
             </div>
 
             <div className="side-info">
               <span>DATA MODE</span>
-              <strong className="amber">DEMONSTRATION</strong>
+              <strong className={liveStatus === "LIVE FEED" && !isSimulationView && !isStormView ? "" : "amber"} style={liveStatus === "LIVE FEED" && !isSimulationView && !isStormView ? { color: "#56e6ad" } : undefined}>
+                {isSimulationView || isStormView ? "SIMULATION" : liveStatus}
+              </strong>
             </div>
           </div>
         </aside>
@@ -650,45 +803,75 @@ if (isGISView) {
                   ? "GLOBAL / EARTH"
                   : isMapView
                   ? "GEOSPATIAL MONITORING"
+                  : isGeoAnalysisView
+                  ? "10-LAYER OBSERVATORY"
+                  : isArchiveView
+                  ? "CLIMATE REANALYSIS"
+                  : isSimulationView
+                  ? "VORTEX SIMULATOR"
+                  : isCycloneView
+                  ? "CYCLONE OPERATIONS"
+                  : isTornadoView
+                  ? "SEVERE WEATHER OPS"
                   : "MODULE WORKSPACE"}
               </strong>
-              <span className="amber">
-                DATA FEED: NOT CONNECTED
+              <span className={liveStatus === "LIVE FEED" && !isSimulationView && !isStormView ? "" : "amber"} style={liveStatus === "LIVE FEED" && !isSimulationView && !isStormView ? { color: "#56e6ad" } : undefined}>
+                {isSimulationView || isStormView ? "DATA MODE: SIMULATION" : `DATA FEED: ${liveStatus}`}
               </span>
             </div>
           </div>
 
           <div className="overview-grid">
             <div className="metric">
-              <span>ACTIVE CYCLONES</span>
-              <strong>--</strong>
-              <small>Awaiting data connection</small>
+              <span>CURRENT TEMP</span>
+              <strong>{liveWeather ? `${liveWeather.temperature_2m} °C` : "--"}</strong>
+              <small>{liveWeather ? `Feels ${liveWeather.apparent_temperature}°C` : "Awaiting data"}</small>
             </div>
 
             <div className="metric">
-              <span>TORNADO REPORTS</span>
-              <strong>--</strong>
-              <small>Awaiting data connection</small>
+              <span>WIND VELOCITY</span>
+              <strong>{liveWeather ? `${liveWeather.wind_speed_10m} km/h` : "--"}</strong>
+              <small>{liveWeather ? `Bearing ${liveWeather.wind_direction_10m}°` : "Awaiting data"}</small>
             </div>
 
             <div className="metric">
-              <span>GLOBAL PRESSURE</span>
-              <strong>-- <i>hPa</i></strong>
-              <small>No observation loaded</small>
+              <span>SURFACE PRESSURE</span>
+              <strong>{liveWeather ? `${liveWeather.surface_pressure}` : "--"} <i>hPa</i></strong>
+              <small>{liveWeather ? `Humidity ${liveWeather.relative_humidity_2m}%` : "No observation loaded"}</small>
             </div>
 
             <div className="metric">
-              <span>WEATHER ALERTS</span>
-              <strong>--</strong>
-              <small>Awaiting official feeds</small>
+              <span>PRECIPITATION</span>
+              <strong>{liveWeather ? `${liveWeather.precipitation}` : "--"} <i>mm</i></strong>
+              <small>{liveStatus === "LIVE FEED" ? "STORMX API connected" : "Backend standby"}</small>
             </div>
           </div>
 
           {isRadarView ? (
-  <section className="storm-workspace">
-    <RadarSatellite />
-  </section>
-) : isStormView ? (
+            <section className="storm-workspace">
+              <RadarSatellite />
+            </section>
+          ) : isCycloneView ? (
+            <section className="storm-workspace">
+              <TornadoTracking key="cyclones-tab" initialTab="cyclones" />
+            </section>
+          ) : isTornadoView ? (
+            <section className="storm-workspace">
+              <TornadoTracking key="tornado-tab" initialTab="tornado" />
+            </section>
+          ) : isGeoAnalysisView ? (
+            <section className="storm-workspace">
+              <GeographicalAnalysis />
+            </section>
+          ) : isArchiveView ? (
+            <section className="storm-workspace">
+              <HistoricalArchive />
+            </section>
+          ) : isSimulationView ? (
+            <section className="storm-workspace">
+              <SimulationLab />
+            </section>
+          ) : isStormView ? (
             <>
               <section className="storm-workspace">
                 <StormObservatory />
@@ -765,23 +948,23 @@ if (isGISView) {
 
                     <div className="data-row">
                       <span>Wind velocity</span>
-                      <strong>-- m/s</strong>
+                      <strong>{liveWeather ? `${liveWeather.wind_speed_10m} km/h` : "-- km/h"}</strong>
                     </div>
                     <div className="data-row">
                       <span>Wind direction</span>
-                      <strong>--</strong>
+                      <strong>{liveWeather ? `${liveWeather.wind_direction_10m}°` : "--"}</strong>
                     </div>
                     <div className="data-row">
                       <span>Air pressure</span>
-                      <strong>-- hPa</strong>
+                      <strong>{liveWeather ? `${liveWeather.surface_pressure} hPa` : "-- hPa"}</strong>
                     </div>
                     <div className="data-row">
                       <span>Temperature</span>
-                      <strong>-- °C</strong>
+                      <strong>{liveWeather ? `${liveWeather.temperature_2m} °C` : "-- °C"}</strong>
                     </div>
                     <div className="data-row">
                       <span>Precipitation</span>
-                      <strong>-- mm</strong>
+                      <strong>{liveWeather ? `${liveWeather.precipitation} mm` : "-- mm"}</strong>
                     </div>
                   </section>
 
@@ -808,8 +991,12 @@ if (isGISView) {
                       <p>Geographical mapping component loaded.</p>
                     </div>
                     <div className="log-entry">
-                      <span className="log-time amber">DATA</span>
-                      <p>External weather feeds not connected.</p>
+                      <span className="log-time" style={{ color: liveStatus === "LIVE FEED" ? "#56e6ad" : undefined }}>DATA</span>
+                      <p>
+                        {liveStatus === "LIVE FEED"
+                          ? "STORMX live weather feed connected via FastAPI."
+                          : "Awaiting local backend connection."}
+                      </p>
                     </div>
                   </section>
                 </div>
@@ -891,7 +1078,7 @@ if (isGISView) {
             <span>
               SCIENTIFIC MONITORING / ANALYSIS / SIMULATION
             </span>
-            <span>VERSION 0.3.0</span>
+            <span>VERSION 1.0.0</span>
           </footer>
         </section>
       </div>

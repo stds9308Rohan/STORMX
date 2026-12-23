@@ -45,6 +45,12 @@ class Location(Base):
         cascade="all, delete-orphan",
     )
 
+    forecasts = relationship(
+        "WeatherForecast",
+        back_populates="location",
+        cascade="all, delete-orphan",
+    )
+
 
 class WeatherObservation(Base):
     __tablename__ = "weather_observations"
@@ -84,4 +90,37 @@ class WeatherObservation(Base):
     location = relationship(
         "Location",
         back_populates="observations",
+    )
+
+
+class WeatherForecast(Base):
+    __tablename__ = "weather_forecasts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+
+    location_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("locations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    forecast_for = mapped_column(DateTime(timezone=True), nullable=False)
+
+    fetched_at = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+    temperature_c: Mapped[float | None] = mapped_column(Float)
+    humidity_percent: Mapped[float | None] = mapped_column(Float)
+    precipitation_probability: Mapped[float | None] = mapped_column(Float)
+    wind_speed_kmh: Mapped[float | None] = mapped_column(Float)
+    weather_code: Mapped[int | None] = mapped_column(Integer)
+
+    provider: Mapped[str | None] = mapped_column(String(100))
+    raw_data = mapped_column(JSONB, nullable=True)
+
+    location = relationship(
+        "Location",
+        back_populates="forecasts",
     )

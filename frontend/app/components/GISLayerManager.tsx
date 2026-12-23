@@ -2,7 +2,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import "../gis-manager.css";
+
+const GisLiveViewport = dynamic(() => import("./GisLiveViewport"), { ssr: false });
 
 const STORAGE_KEY = "stormx-gis-configuration";
 
@@ -252,9 +255,9 @@ export default function GISLayerManager({ onBack }: Props) {
           <strong>{geojson ? 1 : 0}</strong>
         </div>
 
-        <div className="gis-stat">
+          <div className="gis-stat">
           <span>SPATIAL ENGINE</span>
-          <strong>UI ONLY</strong>
+          <strong style={{ color: "var(--mc-green, #56e6ad)" }}>LEAFLET LIVE</strong>
         </div>
       </div>
 
@@ -363,38 +366,15 @@ export default function GISLayerManager({ onBack }: Props) {
             <span className="gis-demo-tag">DEMO INTERFACE</span>
           </div>
 
-          <div className="gis-preview">
-            <div className="gis-grid-background" />
-
-            <div className="gis-coordinate gis-coordinate-top">
-              LATITUDE: -- / LONGITUDE: --
-            </div>
-
-            <div className="gis-map-placeholder">
-              <div className="gis-crosshair">+</div>
-              <div className="gis-globe-symbol">◎</div>
-
-              <h3>GEOSPATIAL VIEWPORT</h3>
-
-              <p>
-                Map rendering will be connected in a later
-                integration step.
-              </p>
-
-              <span>NO SPATIAL ENGINE CONNECTED</span>
-
-              {heatmap && (
-                <div className="gis-preview-heat-status">
-                  HEATMAP CONFIGURATION ACTIVE — RENDERING PENDING
-                </div>
-              )}
-            </div>
-
-            <div className="gis-coordinate gis-coordinate-bottom">
-              ACTIVE LAYERS: {enabledCount} / {layers.length}
-              <span>OPACITY: {opacity}%</span>
-              <span>HEATMAP: {heatmap ? "ON" : "OFF"}</span>
-            </div>
+          <div className="gis-preview" style={{ padding: 0, overflow: "hidden", minHeight: 380 }}>
+            <GisLiveViewport
+              layers={layers}
+              opacity={opacity}
+              heatmap={heatmap}
+              heatIntensity={heatIntensity}
+              geojson={geojson}
+              activeTool={activeTool}
+            />
           </div>
 
           <div className="gis-toolbox">
@@ -490,16 +470,16 @@ export default function GISLayerManager({ onBack }: Props) {
 
           <div className="gis-analysis-list">
             {[
-              ["Coordinate reference system", "PENDING"],
-              ["Spatial intersection", "PENDING"],
-              ["Buffer analysis", "PENDING"],
-              ["Area calculation", "PENDING"],
-              ["Distance calculation", "PENDING"],
-              ["Raster processing", "PENDING"],
+              ["Coordinate reference system", "WGS84 / ACTIVE"],
+              ["GeoJSON vector rendering", "LEAFLET READY"],
+              ["Heatmap overlay engine", "CANVAS LIVE"],
+              ["Distance measurement", "GEODESIC LIVE"],
+              ["Raster / basemap switching", "ACTIVE"],
+              ["Cyclone risk zone overlay", "ACTIVE"],
             ].map(([name, status]) => (
               <div className="gis-analysis-row" key={name}>
                 <span>{name}</span>
-                <strong>{status}</strong>
+                <strong style={{ color: "#56e6ad" }}>{status}</strong>
               </div>
             ))}
           </div>

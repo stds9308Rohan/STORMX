@@ -2181,7 +2181,11 @@ function FeedRow({ label, feed }: { label: string; feed: FeedState }) {
    MAIN COMPONENT
 --------------------------------------------------------- */
 
-export default function TornadoTracking() {
+export default function TornadoTracking({
+  initialTab = "overview",
+}: {
+  initialTab?: TabKey;
+} = {}) {
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
     cyclones: true,
     tornado: true,
@@ -2192,7 +2196,7 @@ export default function TornadoTracking() {
     env: false,
   });
 
-  const [tab, setTab] = useState<TabKey>("overview");
+  const [tab, setTab] = useState<TabKey>(initialTab);
   const [interval, setIntervalValue] = useState(4);
   const [satellite, setSatellite] = useState(false);
   const [demo, setDemo] = useState(false);
