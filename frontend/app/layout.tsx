@@ -28,6 +28,11 @@ export const metadata: Metadata = {
   title: "STORMX | Geospatial Weather Intelligence",
   description:
     "STORMX — Advanced Geospatial Weather Intelligence Platform",
+  icons: {
+    icon: "/stormx-logo.png",
+    shortcut: "/stormx-logo.png",
+    apple: "/stormx-logo.png",
+  },
 };
 
 export default async function RootLayout({

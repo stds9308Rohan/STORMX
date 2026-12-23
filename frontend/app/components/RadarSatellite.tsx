@@ -1165,10 +1165,12 @@ export default function RadarSatellite() {
 
         .brand { display:flex; align-items:center; gap:11px; }
         .brand-mark {
-          width:35px; height:35px; border:1px solid var(--cyan);
-          border-radius:50%; display:grid; place-items:center;
-          color:var(--cyan); font-size:17px; text-shadow:0 0 12px var(--cyan);
-          box-shadow:0 0 14px #00dfff24;
+          width:44px; height:44px; display:grid; place-items:center;
+          flex-shrink:0;
+        }
+        .brand-mark img {
+          width:44px; height:44px; object-fit:contain; display:block;
+          filter:drop-shadow(0 0 10px rgba(54,217,245,0.45));
         }
         .brand-name { font-size:15px; font-weight:800; letter-spacing:2px; }
         .brand-sub { color:var(--muted); font-size:9px; letter-spacing:2.2px; margin-top:3px; }
@@ -1410,7 +1412,9 @@ export default function RadarSatellite() {
 
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">✧</div>
+          <div className="brand-mark">
+            <img src="/stormx-logo.png" alt="STORMX Logo" />
+          </div>
           <div>
             <div className="brand-name">STORMX</div>
             <div className="brand-sub">GEOSPATIAL WEATHER INTELLIGENCE</div>

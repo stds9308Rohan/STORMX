@@ -179,17 +179,30 @@ export default function GISLayerManager({ onBack }: Props) {
   return (
     <main className="gis-shell">
       <header className="gis-heading">
-        <div className="gis-heading-main">
-          <div className="gis-eyebrow">
-            STORMX / GEOSPATIAL INTELLIGENCE
+        <div className="gis-heading-main" style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <img
+            src="/stormx-logo.png"
+            alt="STORMX Logo"
+            style={{
+              width: 56,
+              height: 56,
+              objectFit: "contain",
+              flexShrink: 0,
+              filter: "drop-shadow(0 0 12px rgba(54, 217, 245, 0.45))",
+            }}
+          />
+          <div>
+            <div className="gis-eyebrow">
+              STORMX / GEOSPATIAL INTELLIGENCE
+            </div>
+
+            <h1>GIS LAYER MANAGER</h1>
+
+            <p>
+              Spatial data configuration, geographical overlays and
+              geospatial dataset inspection.
+            </p>
           </div>
-
-          <h1>GIS LAYER MANAGER</h1>
-
-          <p>
-            Spatial data configuration, geographical overlays and
-            geospatial dataset inspection.
-          </p>
         </div>
 
         <div className="gis-header-actions">

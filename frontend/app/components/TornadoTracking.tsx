@@ -2496,9 +2496,12 @@ export default function TornadoTracking({
         }
         .tt-brand { display: flex; align-items: center; gap: 11px; }
         .tt-brand-mark {
-          width: 36px; height: 36px; border: 1px solid #f43f5e; border-radius: 50%;
-          display: grid; place-items: center; color: #fb7185; font-size: 18px;
-          text-shadow: 0 0 12px #f43f5e; box-shadow: 0 0 14px #f43f5e33;
+          width: 44px; height: 44px; display: grid; place-items: center;
+          flex-shrink: 0;
+        }
+        .tt-brand-mark img {
+          width: 44px; height: 44px; object-fit: contain; display: block;
+          filter: drop-shadow(0 0 10px rgba(54, 217, 245, 0.45));
         }
         .tt-brand-name { font-size: 15px; font-weight: 800; letter-spacing: 2px; }
         .tt-brand-sub { color: var(--muted); font-size: 9px; letter-spacing: 2.2px; margin-top: 3px; }
@@ -2675,7 +2678,9 @@ export default function TornadoTracking({
 
       <header className="tt-box tt-topbar">
         <div className="tt-brand">
-          <div className="tt-brand-mark">◎</div>
+          <div className="tt-brand-mark">
+            <img src="/stormx-logo.png" alt="STORMX Logo" />
+          </div>
           <div>
             <div className="tt-brand-name">STORMX · STORM TRACKING CENTER</div>
             <div className="tt-brand-sub">CYCLONES · TORNADOES · SURFACE PRESSURE ANALYSIS</div>

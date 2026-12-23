@@ -148,32 +148,18 @@ export default function SecureAccessGateway() {
         <div className="gateway-panel">
           <div className="panel-top-decoration" />
 
-          <div className="gateway-shield">
-            <svg viewBox="0 0 100 110" aria-hidden="true">
-              <path
-                d="M50 4 L91 20 V51 C91 78 73 96 50 106 C27 96 9 78 9 51 V20 Z"
-                fill="rgba(0, 190, 255, 0.12)"
-                stroke="currentColor"
-                strokeWidth="5"
-              />
-              <rect
-                x="34"
-                y="46"
-                width="32"
-                height="25"
-                rx="5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="5"
-              />
-              <path
-                d="M40 46 V36 A10 10 0 0 1 60 36 V46"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="5"
-              />
-              <circle cx="50" cy="57" r="4" fill="currentColor" />
-            </svg>
+          <div className="gateway-shield" style={{ width: 92, height: 92, margin: "0 auto 10px" }}>
+            <img
+              src="/stormx-logo.png"
+              alt="STORMX Logo"
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                display: "block",
+                filter: "drop-shadow(0 0 18px rgba(54, 217, 245, 0.55))",
+              }}
+            />
           </div>
 
           <div className="gateway-heading">

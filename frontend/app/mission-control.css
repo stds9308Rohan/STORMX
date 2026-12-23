@@ -52,20 +52,19 @@
 }
 
 .mc-brand-mark {
-  width: 42px;
-  height: 42px;
+  width: 52px;
+  height: 52px;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(54, 217, 245, 0.55);
-  color: var(--mc-cyan);
-  font-family: Orbitron, sans-serif;
-  font-size: 17px;
-  box-shadow: inset 0 0 18px rgba(54, 217, 245, 0.1), 0 0 18px rgba(54, 217, 245, 0.08);
-  transform: rotate(45deg);
+  flex-shrink: 0;
 }
 
-.mc-brand-mark span {
-  transform: rotate(-45deg);
+.mc-brand-logo {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 0 12px rgba(54, 217, 245, 0.42));
 }
 
 .mc-brand-name {

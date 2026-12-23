@@ -56,15 +56,21 @@ button {
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
-  background: #dce6ed;
-  color: #174574;
-  font-size: 22px;
-  font-weight: bold;
-  border: 1px solid #fff;
+  background: transparent;
+  border: none;
+  flex-shrink: 0;
+}
+
+.brand-logo-img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 0 10px rgba(54, 217, 245, 0.42));
 }
 
 .brand-name {

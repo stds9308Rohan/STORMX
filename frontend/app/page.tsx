@@ -232,7 +232,11 @@ function MissionControl({
       <header className="mc-header">
         <div className="mc-brand">
           <div className="mc-brand-mark">
-            <span>S</span>
+            <img
+              src="/stormx-logo.png"
+              alt="STORMX Logo"
+              className="mc-brand-logo"
+            />
           </div>
 
           <div>
@@ -698,7 +702,13 @@ if (isGISView) {
     <main className="station">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">S</div>
+          <div className="brand-mark">
+            <img
+              src="/stormx-logo.png"
+              alt="STORMX Logo"
+              className="brand-logo-img"
+            />
+          </div>
           <div>
             <div className="brand-name">STORMX</div>
             <div className="brand-sub">
