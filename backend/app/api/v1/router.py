@@ -1,7 +1,7 @@
 
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import health, weather, geospatial, observatory
+from app.api.v1.endpoints import health, weather, geospatial, observatory, assistant
 
 api_router = APIRouter()
 
@@ -23,4 +23,9 @@ api_router.include_router(
 api_router.include_router(
     observatory.router,
     tags=["Observatory"],
+)
+
+api_router.include_router(
+    assistant.router,
+    tags=["AI Assistant"],
 )

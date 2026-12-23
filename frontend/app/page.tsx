@@ -48,6 +48,11 @@ const SimulationLab = dynamic(
   () => import("./components/SimulationLab"),
   { ssr: false }
 );
+
+const StormxAssistant = dynamic(
+  () => import("./components/StormxAssistant"),
+  { ssr: false }
+);
 const navigation = [
   ["01", "GLOBAL EXPLORER"],
   ["02", "2D WEATHER MAP"],
@@ -688,13 +693,21 @@ export default function Home() {
   const isArchiveView = active === "HISTORICAL ARCHIVE";
   const isSimulationView = active === "SIMULATION LAB";
   if (isMissionControl) {
-    return <MissionControl onNavigate={setActive} />;
+    return (
+      <>
+        <MissionControl onNavigate={setActive} />
+        <StormxAssistant />
+      </>
+    );
   }
 if (isGISView) {
   return (
-    <GISLayerManager
-      onBack={() => setActive("MISSION CONTROL")}
-    />
+    <>
+      <GISLayerManager
+        onBack={() => setActive("MISSION CONTROL")}
+      />
+      <StormxAssistant />
+    </>
   );
 }
  
@@ -1092,6 +1105,7 @@ if (isGISView) {
           </footer>
         </section>
       </div>
+      <StormxAssistant />
     </main>
   );
 }
