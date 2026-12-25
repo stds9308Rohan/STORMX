@@ -3,12 +3,33 @@
 
 import { useEffect, useRef, useState } from "react";
 
+function formatCesiumError(err: unknown): string {
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  if (typeof err === "string" && err.trim()) {
+    return err;
+  }
+  if (err && typeof err === "object") {
+    const obj = err as { statusCode?: number; response?: unknown; message?: unknown };
+    if (typeof obj.statusCode === "number") {
+      return `HTTP ${obj.statusCode} from Cesium service`;
+    }
+    if (typeof obj.message === "string" && obj.message.trim()) {
+      return obj.message;
+    }
+  }
+  return "Unknown initialization error";
+}
+
 export default function Globe3D() {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<any>(null);
 
   const [status, setStatus] = useState("INITIALIZING 3D ENGINE");
   const [error, setError] = useState("");
+  const [terrainWarning, setTerrainWarning] = useState("");
+  const [terrainLabel, setTerrainLabel] = useState("CESIUM WORLD TERRAIN");
 
   // STORMX WORLD CLOCK
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
@@ -74,19 +95,7 @@ export default function Globe3D() {
 
         if (cancelled || !containerRef.current) return;
 
-        // Validate Cesium ion token
-        const token = process.env.NEXT_PUBLIC_CESIUM_ION_TOKEN;
-
-        if (!token) {
-          throw new Error(
-            "Cesium ion token missing. Check your .env.local file."
-          );
-        }
-
-        // Connect Cesium ion
-        Cesium.Ion.defaultAccessToken = token;
-
-        // Load satellite imagery
+        // Load live satellite imagery (does not require a Cesium ion token)
         setStatus("LOADING SATELLITE IMAGERY");
 
         const imageryProvider =
@@ -96,14 +105,39 @@ export default function Globe3D() {
 
         if (cancelled || !containerRef.current) return;
 
-        // Load real global elevation terrain
+        // Load real global elevation terrain when a valid Cesium ion token is configured.
+        // Fall back to WGS84 ellipsoid (real live Esri satellite imagery) if ion is unavailable.
         setStatus("LOADING GLOBAL TERRAIN DATA");
 
-        const terrainProvider =
-          await Cesium.createWorldTerrainAsync({
-            requestVertexNormals: true,
-            requestWaterMask: true,
-          });
+        const token = process.env.NEXT_PUBLIC_CESIUM_ION_TOKEN?.trim();
+        let terrainProvider: any = new Cesium.EllipsoidTerrainProvider();
+        let usingWorldTerrain = false;
+
+        if (!token) {
+          setTerrainWarning(
+            "Cesium ion token missing — showing live Esri satellite imagery on WGS84 ellipsoid."
+          );
+          setTerrainLabel("WGS84 ELLIPSOID (NO ION TOKEN)");
+        } else {
+          try {
+            Cesium.Ion.defaultAccessToken = token;
+            terrainProvider = await Cesium.createWorldTerrainAsync({
+              requestVertexNormals: true,
+              requestWaterMask: true,
+            });
+            usingWorldTerrain = true;
+            setTerrainWarning("");
+            setTerrainLabel("CESIUM WORLD TERRAIN");
+          } catch (terrainErr) {
+            const detail = formatCesiumError(terrainErr);
+            console.warn("STORMX Cesium World Terrain unavailable:", terrainErr);
+            terrainProvider = new Cesium.EllipsoidTerrainProvider();
+            setTerrainWarning(
+              `Cesium World Terrain unavailable (${detail}) — showing live Esri satellite imagery on WGS84 ellipsoid.`
+            );
+            setTerrainLabel("WGS84 ELLIPSOID (ION UNAVAILABLE)");
+          }
+        }
 
         if (cancelled || !containerRef.current) return;
 
@@ -130,7 +164,7 @@ export default function Globe3D() {
 
         viewer.scene.globe.enableLighting = true;
         viewer.scene.globe.showGroundAtmosphere = true;
-        viewer.scene.globe.depthTestAgainstTerrain = true;
+        viewer.scene.globe.depthTestAgainstTerrain = usingWorldTerrain;
 
         viewer.scene.screenSpaceCameraController
           .enableCollisionDetection = true;
@@ -151,7 +185,11 @@ export default function Globe3D() {
 
         viewerRef.current = viewer;
 
-        setStatus("3D EARTH + TERRAIN ENGINE ONLINE");
+        setStatus(
+          usingWorldTerrain
+            ? "3D EARTH + TERRAIN ENGINE ONLINE"
+            : "3D EARTH ONLINE (WGS84 ELLIPSOID)"
+        );
 
       } catch (err) {
         console.error("STORMX Cesium initialization failed:", err);
@@ -160,11 +198,7 @@ export default function Globe3D() {
           viewer.destroy();
         }
 
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unknown initialization error"
-        );
+        setError(formatCesiumError(err));
 
         setStatus("ENGINE INITIALIZATION FAILED");
       }
@@ -219,6 +253,12 @@ export default function Globe3D() {
         </div>
       )}
 
+      {!error && terrainWarning && (
+        <div className="globe-warning" role="status">
+          TERRAIN NOTICE: {terrainWarning}
+        </div>
+      )}
+
       {/* Globe map area */}
       <div className="stormx-globe-map-area">
 
@@ -266,7 +306,7 @@ export default function Globe3D() {
       <div className="stormx-globe-caption">
         <span>GLOBAL GEOGRAPHICAL VIEW</span>
         <span>IMAGERY: ESRI WORLD IMAGERY</span>
-        <span>TERRAIN: CESIUM WORLD TERRAIN</span>
+        <span>TERRAIN: {terrainLabel}</span>
       </div>
 
     </div>

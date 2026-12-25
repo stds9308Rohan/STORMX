@@ -1344,6 +1344,15 @@ button {
   overflow-wrap: anywhere;
 }
 
+.globe-warning {
+  padding: 6px 10px;
+  background: #3d311c;
+  border-bottom: 1px solid #8a6c2f;
+  color: #ffe3a8;
+  font: 10px "IBM Plex Mono", monospace;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 650px) {
   .stormx-globe-container {
     height: 390px;
