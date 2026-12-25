@@ -8,6 +8,16 @@
   <em>Interactive mapping · 3D visualization · Meteorological data · Geospatial analytics</em>
 </p>
 
+## Live production deployment
+
+| Service | Platform | Live URL |
+|---|---|---|
+| **Frontend (Next.js)** | Vercel | https://stormx-app.vercel.app |
+| **Backend API (FastAPI)** | Render | https://stormx-backend.onrender.com |
+| **API Health Check** | Render | https://stormx-backend.onrender.com/api/v1/health |
+| **Interactive API Docs** | Render | https://stormx-backend.onrender.com/docs |
+| **Database (PostgreSQL + PostGIS)** | Render Managed Postgres | Connected securely via `DATABASE_URL` |
+
 ---
 
 ## Overview
@@ -166,6 +176,41 @@ From the `frontend/` directory:
 npm run build
 npm run start
 ```
+
+## Production deployment guide (Render + Vercel)
+
+### Backend & Database (Render Blueprint)
+
+The repository includes [`render.yaml`](render.yaml) to provision:
+- **`stormx-db`** — Managed PostgreSQL database (PostGIS enabled via Alembic migration `0001_initial_schema`)
+- **`stormx-backend`** — FastAPI web service (`rootDir: backend`, Python `3.11.9`)
+
+Start command runs migrations automatically before serving traffic:
+
+```bash
+alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+```
+
+Required Render environment variables:
+- `DATABASE_URL` — auto-injected from `stormx-db` (`postgres://` and `postgresql://` are normalized to `postgresql+psycopg://`)
+- `STORMX_CORS_ORIGINS` — exact frontend origin(s), comma-separated, no trailing slash (e.g., `https://stormx-app.vercel.app`)
+- `PYTHON_VERSION` — `3.11.9`
+
+> **Note:** Render's free PostgreSQL tier expires after 30 days. Upgrade `stormx-db` to a paid plan for permanent database persistence. Render free web services may cold-start after inactivity.
+
+### Frontend (Vercel)
+
+Import the repository into Vercel with:
+- **Root Directory:** `frontend`
+- **Framework Preset:** `Next.js`
+
+Required Vercel environment variables (Production):
+- `NEXT_PUBLIC_STORMX_API_URL` (`Config`) — `https://stormx-backend.onrender.com/api/v1` (no trailing slash)
+- `NEXT_PUBLIC_CESIUM_ION_TOKEN` (`Config`) — Cesium ion token for the 3D Global Explorer globe
+- `STORMX_ACCESS_PASSWORD` (`Secret`) — password for the Secure Access Gateway
+- `STORMX_SESSION_SECRET` (`Secret`) — random string of at least 32 characters
+
+After changing `NEXT_PUBLIC_*` variables in Vercel, trigger a redeploy (without build cache) so the updated values are baked into the client bundle.
 
 ## Configuration and security
 
