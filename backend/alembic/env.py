@@ -27,7 +27,7 @@ def include_object(object, name, type_, reflected, compare_to):
 def get_database_url():
     if engine is None:
         raise RuntimeError(
-            "Database is not configured. Check backend/.env."
+            "Database is not configured. Set DATABASE_URL or DB_PASSWORD in backend/.env."
         )
     return engine.url
 
@@ -49,7 +49,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     if engine is None:
         raise RuntimeError(
-            "Database is not configured. Check backend/.env."
+            "Database is not configured. Set DATABASE_URL or DB_PASSWORD in backend/.env."
         )
 
     with engine.connect() as connection:

@@ -1,0 +1,32 @@
+databases:
+  - name: stormx-db
+    databaseName: stormx_db
+    user: stormx_user
+    # NOTE: Render free Postgres expires after 30 days.
+    # Switch to a paid plan (e.g. basic-256mb) for permanent production storage.
+    plan: free
+    region: oregon
+
+services:
+  - type: web
+    name: stormx-backend
+    runtime: python
+    rootDir: backend
+    region: oregon
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: DATABASE_URL
+        fromDatabase:
+          name: stormx-db
+          property: connectionString
+      # Set this in the Render Dashboard to your deployed Vercel origin(s),
+      # comma-separated, with NO trailing slash. Example:
+      # https://stormx.vercel.app
+      - key: STORMX_CORS_ORIGINS
+        sync: false

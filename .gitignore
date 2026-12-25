@@ -21,6 +21,7 @@ frontend/build/
 # Python logs and temporary files
 *.log
 logs/
+*.dump
 .DS_Store
 Thumbs.db
 

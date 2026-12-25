@@ -105,11 +105,13 @@ function GisHeatOverlay({
   opacity,
   intensity,
   mode,
+  onError,
 }: {
   active: boolean;
   opacity: number;
   intensity: number;
   mode: "temperature" | "pressure" | "rainfall" | "wind";
+  onError: (msg: string | null) => void;
 }) {
   const map = useMap();
   const overlayRef = useRef<L.ImageOverlay | null>(null);
@@ -124,7 +126,10 @@ function GisHeatOverlay({
   } | null>(null);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      onError(null);
+      return;
+    }
     let cancelled = false;
     const rows = 5;
     const cols = 7;
@@ -142,16 +147,22 @@ function GisHeatOverlay({
       }
     }
 
-    fetch(`${STORMX_API_BASE}/weather/grid`, {
+    fetch(`${STORMX_API_BASE}/weather/observatory-grid`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ points }),
+      body: JSON.stringify({ points, include_air_quality: false }),
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (!r.ok) {
+          throw new Error(`HTTP ${r.status}`);
+        }
+        return r.json();
+      })
       .then((j) => {
         if (cancelled) return;
         const pts = j?.data?.points;
         if (Array.isArray(pts) && pts.length === points.length) {
+          onError(null);
           setGridData({
             latMin,
             latMax,
@@ -159,30 +170,40 @@ function GisHeatOverlay({
             lonMax,
             rows,
             cols,
-            values: pts.map((p: { temperature: number; precipitation: number; wind: number }) =>
-              mode === "rainfall" ? p.precipitation : mode === "wind" ? p.wind : p.temperature
+            values: pts.map(
+              (p: {
+                temperature?: number | null;
+                pressure_msl?: number | null;
+                precipitation?: number | null;
+                wind_speed?: number | null;
+              }) => {
+                const raw =
+                  mode === "rainfall"
+                    ? p.precipitation
+                    : mode === "wind"
+                    ? p.wind_speed
+                    : mode === "pressure"
+                    ? p.pressure_msl
+                    : p.temperature;
+                return typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
+              }
             ),
           });
           return;
         }
-        throw new Error("no backend grid");
+        throw new Error("Incomplete observatory grid response");
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
-        // Analytical global gradient fallback when offline
-        const fallback = points.map((p) => {
-          if (mode === "pressure") return 1012 + 12 * Math.sin((p.latitude * Math.PI) / 45);
-          if (mode === "rainfall") return Math.max(0, 6 * Math.cos((p.latitude * Math.PI) / 50));
-          if (mode === "wind") return 12 + Math.abs(Math.sin((p.longitude * Math.PI) / 60)) * 30;
-          return 31 - Math.abs(p.latitude - 15) * 0.65;
-        });
-        setGridData({ latMin, latMax, lonMin, lonMax, rows, cols, values: fallback });
+        setGridData(null);
+        const detail = err instanceof Error ? err.message : "Backend unavailable";
+        onError(`Live GIS ${mode} grid unavailable (${detail}).`);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [active, mode]);
+  }, [active, mode, onError]);
 
   useEffect(() => {
     if (overlayRef.current) {
@@ -298,6 +319,7 @@ export default function GisLiveViewport({
 }: Props) {
   const [cursor, setCursor] = useState<[number, number] | null>(null);
   const [measurePts, setMeasurePts] = useState<[number, number][]>([]);
+  const [gridError, setGridError] = useState<string | null>(null);
 
   const isOn = (id: string) => Boolean(layers.find((l) => l.id === id)?.enabled);
   const satellite = isOn("satellite");
@@ -354,9 +376,32 @@ export default function GisLiveViewport({
           opacity={opacity}
           intensity={heatIntensity}
           mode={heatMode}
+          onError={setGridError}
         />
 
-        {isOn("cyclone") &&
+      {gridError && (
+        <div
+          role="alert"
+          style={{
+            position: "absolute",
+            top: 12,
+            left: 12,
+            zIndex: 500,
+            padding: "6px 10px",
+            borderRadius: 6,
+            background: "rgba(56, 12, 20, 0.92)",
+            border: "1px solid rgba(255, 101, 121, 0.65)",
+            color: "#ffd0d6",
+            fontSize: 11,
+            fontFamily: "var(--font-geist-mono), monospace",
+            letterSpacing: "0.04em",
+          }}
+        >
+          API ERROR: {gridError}
+        </div>
+      )}
+
+      {isOn("cyclone") &&
           CYCLONE_ZONES.map((z) => (
             <Circle
               key={z.name}

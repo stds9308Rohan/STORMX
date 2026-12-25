@@ -7,6 +7,7 @@ from sqlalchemy import (
     Integer,
     String,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -79,7 +80,7 @@ class WeatherObservation(Base):
     raw_data = mapped_column(
         JSONB,
         nullable=False,
-        server_default=func.cast("{}", JSONB),
+        server_default=text("'{}'::jsonb"),
     )
 
     created_at = mapped_column(

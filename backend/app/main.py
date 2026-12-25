@@ -40,7 +40,7 @@ app = FastAPI(
 )
 
 cors_origins = [
-    origin.strip()
+    origin.strip().rstrip("/")
     for origin in os.getenv(
         "STORMX_CORS_ORIGINS",
         "http://localhost:3000,http://127.0.0.1:3000",
