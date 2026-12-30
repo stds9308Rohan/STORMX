@@ -213,6 +213,7 @@ export default function Globe3D() {
             const payload = await response.json();
             const records = payload?.data?.satellites;
             if (payload?.status !== "success" || !Array.isArray(records)) throw new Error("Satellite feed returned an invalid response");
+            if (cancelled || viewer.isDestroyed()) return;
 
             const activeIds = new Set<string>();
             for (const satellite of records as TrackedSatellite[]) {
@@ -250,7 +251,7 @@ export default function Globe3D() {
                     disableDepthTestDistance: Number.POSITIVE_INFINITY,
                   },
                 });
-                entity.show = satellitesVisible;
+                entity.show = satellitesVisibleRef.current;
               }
             }
 
