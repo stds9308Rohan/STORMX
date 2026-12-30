@@ -28,14 +28,29 @@ const CITIES: City[] = [
 ];
 
 function formatCesiumError(err: unknown): string {
-  if (err instanceof Error && err.message) return err.message;
   if (typeof err === "string" && err.trim()) return err;
-  if (err && typeof err === "object") {
-    const obj = err as { statusCode?: number; message?: unknown };
-    if (typeof obj.statusCode === "number") return `HTTP ${obj.statusCode} from Cesium service`;
-    if (typeof obj.message === "string" && obj.message.trim()) return obj.message;
+  if (!err || typeof err !== "object") return "Unknown initialization error";
+
+  const value = err as Record<string, unknown>;
+  const status = typeof value.statusCode === "number"
+    ? value.statusCode
+    : typeof value.status === "number" ? value.status : undefined;
+  const message = typeof value.message === "string" ? value.message : "";
+  const response = typeof value.response === "string"
+    ? value.response
+    : typeof value.responseText === "string" ? value.responseText : "";
+  const detail = [message, response].filter(Boolean).join(" — ").slice(0, 500);
+
+  if (status) return `HTTP ${status} from Cesium service${detail ? `: ${detail}` : ""}`;
+  if (detail) return detail;
+
+  try {
+    return JSON.stringify(err, (_key, item) =>
+      typeof item === "string" ? item.slice(0, 300) : item
+    ).slice(0, 500);
+  } catch {
+    return "Unknown Cesium initialization error";
   }
-  return "Unknown initialization error";
 }
 
 export default function Globe3D() {
@@ -107,7 +122,7 @@ export default function Globe3D() {
             setTerrainLabel("CESIUM WORLD TERRAIN / ELEVATION ENABLED");
           } catch (terrainErr) {
             const detail = formatCesiumError(terrainErr);
-            console.warn("STORMX terrain provider unavailable:", terrainErr);
+            console.warn("STORMX terrain provider unavailable:", {\n              message: formatCesiumError(terrainErr),\n              details: terrainErr,\n            });
             setTerrainAvailable(false);
             setTerrainWarning(`World terrain unavailable (${detail}). Satellite imagery remains active on the WGS84 ellipsoid.`);
             setTerrainLabel("WGS84 ELLIPSOID / TERRAIN FALLBACK");
