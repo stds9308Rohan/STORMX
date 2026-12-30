@@ -1,23 +1,39 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import "./globe3d-enhanced.css";
+
+type City = { id: string; name: string; country: string; lat: number; lon: number };
+type Weather = {
+  temperature_2m?: number;
+  apparent_temperature?: number;
+  relative_humidity_2m?: number;
+  wind_speed_10m?: number;
+  wind_direction_10m?: number;
+  surface_pressure?: number;
+  precipitation?: number;
+  weather_code?: number;
+  time?: string;
+};
+
+const CITIES: City[] = [
+  { id: "kalyan", name: "Kalyan", country: "India", lat: 19.2183, lon: 73.0868 },
+  { id: "mumbai", name: "Mumbai", country: "India", lat: 19.076, lon: 72.8777 },
+  { id: "delhi", name: "New Delhi", country: "India", lat: 28.6139, lon: 77.209 },
+  { id: "singapore", name: "Singapore", country: "Singapore", lat: 1.3521, lon: 103.8198 },
+  { id: "london", name: "London", country: "United Kingdom", lat: 51.5072, lon: -0.1276 },
+  { id: "new-york", name: "New York", country: "United States", lat: 40.7128, lon: -74.006 },
+  { id: "tokyo", name: "Tokyo", country: "Japan", lat: 35.6762, lon: 139.6503 },
+  { id: "sydney", name: "Sydney", country: "Australia", lat: -33.8688, lon: 151.2093 },
+];
 
 function formatCesiumError(err: unknown): string {
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  if (typeof err === "string" && err.trim()) {
-    return err;
-  }
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "string" && err.trim()) return err;
   if (err && typeof err === "object") {
-    const obj = err as { statusCode?: number; response?: unknown; message?: unknown };
-    if (typeof obj.statusCode === "number") {
-      return `HTTP ${obj.statusCode} from Cesium service`;
-    }
-    if (typeof obj.message === "string" && obj.message.trim()) {
-      return obj.message;
-    }
+    const obj = err as { statusCode?: number; message?: unknown };
+    if (typeof obj.statusCode === "number") return `HTTP ${obj.statusCode} from Cesium service`;
+    if (typeof obj.message === "string" && obj.message.trim()) return obj.message;
   }
   return "Unknown initialization error";
 }
@@ -25,100 +41,59 @@ function formatCesiumError(err: unknown): string {
 export default function Globe3D() {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<any>(null);
-
+  const satelliteEntitiesRef = useRef<any[]>([]);
   const [status, setStatus] = useState("INITIALIZING 3D ENGINE");
   const [error, setError] = useState("");
   const [terrainWarning, setTerrainWarning] = useState("");
   const [terrainLabel, setTerrainLabel] = useState("CESIUM WORLD TERRAIN");
-
-  // STORMX WORLD CLOCK
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
+  const [selectedCityId, setSelectedCityId] = useState("kalyan");
+  const [weather, setWeather] = useState<Weather | null>(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState("");
+  const [satellitesVisible, setSatellitesVisible] = useState(true);
+  const [terrainEnhanced, setTerrainEnhanced] = useState(true);
+
+  const selectedCity = CITIES.find((city) => city.id === selectedCityId) ?? CITIES[0];
 
   useEffect(() => {
     setCurrentTime(new Date());
-
-    const clockInterval = window.setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-
-    return () => window.clearInterval(clockInterval);
+    const interval = window.setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => window.clearInterval(interval);
   }, []);
 
-  const formatClock = (
-    timeZone: string,
-    options: Intl.DateTimeFormatOptions
-  ) =>
+  const formatClock = (timeZone: string, options: Intl.DateTimeFormatOptions) =>
     currentTime
-      ? new Intl.DateTimeFormat("en-GB", {
-          timeZone,
-          ...options,
-        }).format(currentTime)
+      ? new Intl.DateTimeFormat("en-GB", { timeZone, ...options }).format(currentTime)
       : "--";
-
   const utcDay = formatClock("UTC", { weekday: "long" });
-
-  const utcDate = formatClock("UTC", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-
-  const utcTime = formatClock("UTC", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-
-  const istTime = formatClock("Asia/Kolkata", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
+  const utcDate = formatClock("UTC", { day: "2-digit", month: "short", year: "numeric" });
+  const utcTime = formatClock("UTC", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  const istTime = formatClock("Asia/Kolkata", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 
   useEffect(() => {
     let cancelled = false;
+    let viewer: any = null;
+    let clickHandler: any = null;
 
     async function initializeGlobe() {
       if (!containerRef.current) return;
-
-      let viewer: any = null;
-
       try {
-        // Cesium runtime assets
-        (window as Window & { CESIUM_BASE_URL?: string })
-          .CESIUM_BASE_URL = "/cesium/";
-
-        // Load Cesium
+        (window as Window & { CESIUM_BASE_URL?: string }).CESIUM_BASE_URL = "/cesium/";
         const Cesium = await import("cesium");
-
         if (cancelled || !containerRef.current) return;
 
-        // Load live satellite imagery (does not require a Cesium ion token)
-        setStatus("LOADING SATELLITE IMAGERY");
-
-        const imageryProvider =
-          await Cesium.ArcGisMapServerImageryProvider.fromUrl(
-            "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer"
-          );
-
+        setStatus("LOADING HIGH-RESOLUTION SATELLITE IMAGERY");
+        const imageryProvider = await Cesium.ArcGisMapServerImageryProvider.fromUrl(
+          "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer"
+        );
         if (cancelled || !containerRef.current) return;
 
-        // Load real global elevation terrain when a valid Cesium ion token is configured.
-        // Fall back to WGS84 ellipsoid (real live Esri satellite imagery) if ion is unavailable.
-        setStatus("LOADING GLOBAL TERRAIN DATA");
-
+        setStatus("INITIALIZING GLOBAL ELEVATION MODEL");
         const token = process.env.NEXT_PUBLIC_CESIUM_ION_TOKEN?.trim();
         let terrainProvider: any = new Cesium.EllipsoidTerrainProvider();
         let usingWorldTerrain = false;
-
-        if (!token) {
-          setTerrainWarning(
-            "Cesium ion token missing — showing live Esri satellite imagery on WGS84 ellipsoid."
-          );
-          setTerrainLabel("WGS84 ELLIPSOID (NO ION TOKEN)");
-        } else {
+        if (token) {
           try {
             Cesium.Ion.defaultAccessToken = token;
             terrainProvider = await Cesium.createWorldTerrainAsync({
@@ -127,26 +102,22 @@ export default function Globe3D() {
             });
             usingWorldTerrain = true;
             setTerrainWarning("");
-            setTerrainLabel("CESIUM WORLD TERRAIN");
+            setTerrainLabel("CESIUM WORLD TERRAIN / ELEVATION ENABLED");
           } catch (terrainErr) {
             const detail = formatCesiumError(terrainErr);
-            console.warn("STORMX Cesium World Terrain unavailable:", terrainErr);
-            terrainProvider = new Cesium.EllipsoidTerrainProvider();
-            setTerrainWarning(
-              `Cesium World Terrain unavailable (${detail}) — showing live Esri satellite imagery on WGS84 ellipsoid.`
-            );
-            setTerrainLabel("WGS84 ELLIPSOID (ION UNAVAILABLE)");
+            console.warn("STORMX terrain provider unavailable:", terrainErr);
+            setTerrainWarning(`World terrain unavailable (${detail}). Satellite imagery remains active on the WGS84 ellipsoid.`);
+            setTerrainLabel("WGS84 ELLIPSOID / TERRAIN FALLBACK");
           }
+        } else {
+          setTerrainWarning("Cesium ion token is not configured. Satellite imagery and 3D navigation work; real elevation terrain requires a valid ion token.");
+          setTerrainLabel("WGS84 ELLIPSOID / TERRAIN TOKEN REQUIRED");
         }
-
         if (cancelled || !containerRef.current) return;
 
-        // Initialize 3D Earth
         viewer = new Cesium.Viewer(containerRef.current, {
           baseLayer: new Cesium.ImageryLayer(imageryProvider),
-
           terrainProvider,
-
           animation: false,
           timeline: false,
           baseLayerPicker: false,
@@ -158,157 +129,273 @@ export default function Globe3D() {
           infoBox: false,
           selectionIndicator: false,
           vrButton: false,
-          shouldAnimate: false,
+          shouldAnimate: true,
           scene3DOnly: true,
+          skyBox: undefined,
         });
 
         viewer.scene.globe.enableLighting = true;
         viewer.scene.globe.showGroundAtmosphere = true;
         viewer.scene.globe.depthTestAgainstTerrain = usingWorldTerrain;
-
-        viewer.scene.screenSpaceCameraController
-          .enableCollisionDetection = true;
-
-        // Initial global camera position
+        viewer.scene.globe.maximumScreenSpaceError = 2;
+        viewer.scene.screenSpaceCameraController.enableCollisionDetection = true;
+        viewer.scene.verticalExaggeration = 1.35;
+        viewer.scene.sun.show = true;
+        viewer.scene.moon.show = true;
         viewer.camera.setView({
-          destination: Cesium.Cartesian3.fromDegrees(
-            20,
-            15,
-            26000000
-          ),
+          destination: Cesium.Cartesian3.fromDegrees(20, 15, 24500000),
+          orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
         });
 
+        // Global city observatories. Weather is requested from the STORMX FastAPI service on selection.
+        for (const city of CITIES) {
+          viewer.entities.add({
+            id: `stormx-city-${city.id}`,
+            name: city.name,
+            position: Cesium.Cartesian3.fromDegrees(city.lon, city.lat, 18000),
+            properties: { cityId: city.id },
+            point: {
+              pixelSize: 7,
+              color: Cesium.Color.fromCssColorString("#58e6f4"),
+              outlineColor: Cesium.Color.WHITE,
+              outlineWidth: 1,
+              heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+              disableDepthTestDistance: 15000000,
+            },
+            label: {
+              text: city.name.toUpperCase(),
+              font: "10px IBM Plex Mono",
+              fillColor: Cesium.Color.fromCssColorString("#d9f8ff"),
+              outlineColor: Cesium.Color.fromCssColorString("#071522"),
+              outlineWidth: 3,
+              style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+              pixelOffset: new Cesium.Cartesian2(0, -16),
+              distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 12500000),
+              disableDepthTestDistance: 15000000,
+            },
+          });
+        }
+
+        // Animated orbital paths are clearly identified as visual demonstrations, not live TLE tracking.
+        const orbitConfigs = [
+          { name: "LEO ORBIT / DEMO 01", altitude: 520000, inclination: 52, period: 95, phase: 0, color: "#65e7ff" },
+          { name: "POLAR ORBIT / DEMO 02", altitude: 780000, inclination: 82, period: 112, phase: 115, color: "#ffca72" },
+          { name: "WEATHER ORBIT / DEMO 03", altitude: 1200000, inclination: 35, period: 145, phase: 235, color: "#a8a0ff" },
+        ];
+        satelliteEntitiesRef.current = orbitConfigs.map((orbit) => {
+          const orbitPoints = [];
+          for (let i = 0; i <= 180; i++) {
+            const angle = (i / 180) * Math.PI * 2;
+            const lat = Math.sin(angle) * orbit.inclination;
+            const lon = ((angle * 180 / Math.PI + orbit.phase + 540) % 360) - 180;
+            orbitPoints.push(Cesium.Cartesian3.fromDegrees(lon, lat, orbit.altitude));
+          }
+          viewer.entities.add({
+            name: orbit.name,
+            polyline: {
+              positions: orbitPoints,
+              width: 1.2,
+              material: Cesium.Color.fromCssColorString(orbit.color).withAlpha(0.45),
+              arcType: Cesium.ArcType.NONE,
+            },
+          });
+          return viewer.entities.add({
+            name: orbit.name,
+            position: new Cesium.CallbackProperty(() => {
+              const seconds = Date.now() / 1000;
+              const angle = seconds * (2 * Math.PI / orbit.period) + orbit.phase * Math.PI / 180;
+              const lat = Math.sin(angle) * orbit.inclination;
+              const lon = ((angle * 180 / Math.PI + 540) % 360) - 180;
+              return Cesium.Cartesian3.fromDegrees(lon, lat, orbit.altitude);
+            }, false),
+            point: {
+              pixelSize: 9,
+              color: Cesium.Color.fromCssColorString(orbit.color),
+              outlineColor: Cesium.Color.WHITE,
+              outlineWidth: 1,
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            },
+            label: {
+              text: "SAT",
+              font: "9px IBM Plex Mono",
+              fillColor: Cesium.Color.WHITE,
+              outlineColor: Cesium.Color.BLACK,
+              outlineWidth: 2,
+              style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+              pixelOffset: new Cesium.Cartesian2(10, -8),
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            },
+          });
+        });
+
+        clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+        clickHandler.setInputAction((movement: any) => {
+          const picked = viewer.scene.pick(movement.position);
+          const cityId = picked?.id?.properties?.cityId?.getValue(Cesium.JulianDate.now());
+          if (cityId) {
+            const city = CITIES.find((item) => item.id === cityId);
+            if (city) {
+              setSelectedCityId(city.id);
+              void loadCityWeather(city);
+            }
+          }
+        }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
         if (cancelled) {
+          clickHandler.destroy();
           viewer.destroy();
           return;
         }
-
         viewerRef.current = viewer;
-
-        setStatus(
-          usingWorldTerrain
-            ? "3D EARTH + TERRAIN ENGINE ONLINE"
-            : "3D EARTH ONLINE (WGS84 ELLIPSOID)"
-        );
-
+        setStatus(usingWorldTerrain ? "3D EARTH / REAL TERRAIN / ORBITAL VISUALS ONLINE" : "3D EARTH / SATELLITE IMAGERY ONLINE");
       } catch (err) {
         console.error("STORMX Cesium initialization failed:", err);
-
-        if (viewer && !viewer.isDestroyed()) {
-          viewer.destroy();
-        }
-
+        if (viewer && !viewer.isDestroyed()) viewer.destroy();
         setError(formatCesiumError(err));
-
-        setStatus("ENGINE INITIALIZATION FAILED");
+        setStatus("3D ENGINE INITIALIZATION FAILED");
       }
     }
 
     initializeGlobe();
-
     return () => {
       cancelled = true;
-
-      if (
-        viewerRef.current &&
-        !viewerRef.current.isDestroyed()
-      ) {
+      if (clickHandler && !clickHandler.isDestroyed()) clickHandler.destroy();
+      if (viewerRef.current && !viewerRef.current.isDestroyed()) {
         viewerRef.current.destroy();
         viewerRef.current = null;
       }
+      satelliteEntitiesRef.current = [];
     };
   }, []);
 
+  async function loadCityWeather(city: City) {
+    setWeatherLoading(true);
+    setWeatherError("");
+    try {
+      const apiBase = (process.env.NEXT_PUBLIC_STORMX_API_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+      const params = new URLSearchParams({
+        latitude: String(city.lat),
+        longitude: String(city.lon),
+        forecast_days: "1",
+        timezone: "auto",
+      });
+      const response = await fetch(`${apiBase}/weather?${params.toString()}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`Weather service returned HTTP ${response.status}`);
+      const payload = await response.json();
+      if (payload?.status !== "success" || !payload?.data?.current) throw new Error("Weather service returned an unexpected response");
+      setWeather(payload.data.current as Weather);
+    } catch (err) {
+      setWeather(null);
+      setWeatherError(err instanceof Error ? err.message : "Unable to load city weather");
+    } finally {
+      setWeatherLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadCityWeather(selectedCity);
+    // The selected city is the only trigger; the function uses the public STORMX weather endpoint.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCityId]);
+
+  function focusCity(city: City) {
+    setSelectedCityId(city.id);
+    const viewer = viewerRef.current;
+    if (viewer && !viewer.isDestroyed()) {
+      const CesiumPromise = import("cesium");
+      void CesiumPromise.then((Cesium) => {
+        viewer.camera.flyTo({
+          destination: Cesium.Cartesian3.fromDegrees(city.lon, city.lat, 1800000),
+          duration: 2.1,
+        });
+      });
+    }
+  }
+
   function resetGlobe() {
     const viewer = viewerRef.current;
+    if (viewer && !viewer.isDestroyed()) viewer.camera.flyHome(1.8);
+  }
 
-    if (!viewer || viewer.isDestroyed()) return;
+  function toggleSatellites() {
+    const next = !satellitesVisible;
+    setSatellitesVisible(next);
+    satelliteEntitiesRef.current.forEach((entity) => { entity.show = next; });
+    const viewer = viewerRef.current;
+    if (viewer && !viewer.isDestroyed()) {
+      viewer.entities.values
+        .filter((entity: any) => String(entity.name ?? "").includes("ORBIT / DEMO"))
+        .forEach((entity: any) => { entity.show = next; });
+    }
+  }
 
-    viewer.camera.flyHome(1.5);
+  function toggleTerrainExaggeration() {
+    const next = !terrainEnhanced;
+    setTerrainEnhanced(next);
+    const viewer = viewerRef.current;
+    if (viewer && !viewer.isDestroyed()) viewer.scene.verticalExaggeration = next ? 1.35 : 1.0;
   }
 
   return (
     <div className="stormx-globe-shell">
-
       <div className="stormx-globe-toolbar">
-
         <div className="globe-engine-status">
-          <span className="globe-status-indicator" />
+          <span className="globe-status-indicator" data-state={error ? "error" : terrainWarning ? "warning" : "ready"} />
           {status}
         </div>
-
         <div className="globe-toolbar-actions">
-          <button onClick={resetGlobe}>
-            RESET VIEW
-          </button>
-
+          <button onClick={resetGlobe}>RESET VIEW</button>
           <span>3D / WGS84</span>
         </div>
-
       </div>
 
-      {error && (
-        <div className="globe-error">
-          CESIUM ERROR: {error}
-        </div>
-      )}
+      {error && <div className="globe-error">CESIUM ERROR: {error}</div>}
+      {!error && terrainWarning && <div className="globe-warning" role="status">TERRAIN NOTICE: {terrainWarning}</div>}
 
-      {!error && terrainWarning && (
-        <div className="globe-warning" role="status">
-          TERRAIN NOTICE: {terrainWarning}
-        </div>
-      )}
-
-      {/* Globe map area */}
       <div className="stormx-globe-map-area">
+        <div ref={containerRef} className="stormx-globe-container" aria-label="Interactive three-dimensional Earth with satellite imagery, city weather points and orbital visualizations" />
+        <div className="stormx-globe-hint"><b>STORMX / EARTH OBSERVATORY</b><br />DRAG TO ROTATE · SCROLL TO ZOOM · SELECT A CITY</div>
 
-        {/* Original Cesium globe container */}
-        <div
-          ref={containerRef}
-          className="stormx-globe-container"
-          aria-label="Interactive three-dimensional Earth globe"
-        />
-
-        {/* STORMX World Clock */}
-        <div
-          className="stormx-world-clock"
-          aria-label="UTC and IST world clocks"
-        >
-
-          <div className="world-clock-date">
-            {utcDate}
-          </div>
-
-          <div className="world-clock-times">
-
-            <div className="world-clock-item">
-              <span className="world-clock-zone">UTC</span>
-              <span className="world-clock-time">{utcTime}</span>
-            </div>
-
-            <div className="world-clock-divider" />
-
-            <div className="world-clock-item">
-              <span className="world-clock-zone">IST</span>
-              <span className="world-clock-time">{istTime}</span>
-            </div>
-
-          </div>
-
-          <div className="world-clock-day">
-            {utcDay}
-          </div>
-
+        <div className="stormx-globe-enhanced-controls">
+          <select aria-label="Select observatory city" value={selectedCityId} onChange={(event) => focusCity(CITIES.find((city) => city.id === event.target.value) ?? CITIES[0])}>
+            {CITIES.map((city) => <option key={city.id} value={city.id}>{city.name.toUpperCase()} / {city.country.toUpperCase()}</option>)}
+          </select>
+          <button type="button" onClick={toggleTerrainExaggeration} aria-pressed={terrainEnhanced}>TERRAIN RELIEF {terrainEnhanced ? "ON" : "OFF"}</button>
+          <button type="button" onClick={toggleSatellites} aria-pressed={satellitesVisible}>ORBITAL VISUALS {satellitesVisible ? "ON" : "OFF"}</button>
         </div>
 
+        <aside className="stormx-globe-weather" aria-live="polite">
+          <strong>{selectedCity.name.toUpperCase()} / LIVE WEATHER</strong>
+          {weatherLoading ? <div className="globe-weather-temp">LOADING</div> : weatherError ? <div className="city-error">{weatherError}</div> : weather ? <>
+            <div className="globe-weather-temp">{weather.temperature_2m ?? "--"}°C</div>
+            <div>FEELS LIKE {weather.apparent_temperature ?? "--"}°C</div>
+            <div className="stormx-globe-weather-grid">
+              <div><span>HUMIDITY</span><b>{weather.relative_humidity_2m ?? "--"}%</b></div>
+              <div><span>WIND</span><b>{weather.wind_speed_10m ?? "--"} km/h</b></div>
+              <div><span>PRESSURE</span><b>{weather.surface_pressure ?? "--"} hPa</b></div>
+              <div><span>PRECIPITATION</span><b>{weather.precipitation ?? "--"} mm</b></div>
+            </div>
+            <small>STORMX FastAPI · Open-Meteo source · {weather.time ?? "Current observation"}</small>
+          </> : <div className="city-error">Weather data unavailable.</div>}
+        </aside>
+
+        <div className="stormx-world-clock" aria-label="UTC and IST world clocks">
+          <div className="world-clock-date">{utcDate}</div>
+          <div className="world-clock-times">
+            <div className="world-clock-item"><span className="world-clock-zone">UTC</span><span className="world-clock-time">{utcTime}</span></div>
+            <div className="world-clock-divider" />
+            <div className="world-clock-item"><span className="world-clock-zone">IST</span><span className="world-clock-time">{istTime}</span></div>
+          </div>
+          <div className="world-clock-day">{utcDay}</div>
+        </div>
       </div>
 
       <div className="stormx-globe-caption">
-        <span>GLOBAL GEOGRAPHICAL VIEW</span>
+        <span>GLOBAL 3D EARTH / WGS84</span>
         <span>IMAGERY: ESRI WORLD IMAGERY</span>
         <span>TERRAIN: {terrainLabel}</span>
+        <span>ORBITAL VISUALS: ILLUSTRATIVE / NOT LIVE TLE</span>
       </div>
-
     </div>
   );
 }
