@@ -5,10 +5,21 @@ from datetime import datetime, timezone
 
 import httpx
 from sgp4.api import Satrec, jday
-from sgp4.ext import gstime
 
 CELESTRAK_STATIONS_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle"
 _CACHE: dict = {"expires_at": 0.0, "lines": [], "fetched_at": None}
+
+
+def _gmst_from_julian_date(julian_date: float) -> float:
+    """Return Greenwich mean sidereal time in radians (Vallado convention)."""
+    centuries = (julian_date - 2451545.0) / 36525.0
+    seconds = (
+        67310.54841
+        + (876600.0 * 3600.0 + 8640184.812866) * centuries
+        + 0.093104 * centuries**2
+        - 6.2e-6 * centuries**3
+    )
+    return math.radians((seconds % 86400.0) / 240.0)
 
 
 def _teme_to_geodetic(position_km: tuple[float, float, float], gmst: float) -> tuple[float, float, float]:
@@ -55,7 +66,7 @@ async def get_station_satellite_positions() -> dict:
 
     satellites = []
     jd, fraction = jday(now.year, now.month, now.day, now.hour, now.minute, now.second + now.microsecond / 1_000_000)
-    gmst = gstime(jd + fraction)
+    gmst = _gmst_from_julian_date(jd + fraction)
     for index in range(0, len(lines) - 2, 3):
         name, line1, line2 = lines[index:index + 3]
         if not line1.startswith("1 ") or not line2.startswith("2 "):
