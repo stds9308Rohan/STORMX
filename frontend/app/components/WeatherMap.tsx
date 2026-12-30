@@ -483,40 +483,79 @@ export default function WeatherMap() {
     setError("");
 
     try {
+      let found: City | null = null;
+
+      // Primary geocoder: Open-Meteo. No API key is required.
       const params = new URLSearchParams({
         name: query,
-        count: "1",
+        count: "10",
         language: "en",
         format: "json",
       });
-
       const response = await fetch(
-        `https://geocoding-api.open-meteo.com/v1/search?${params}`
+        `https://geocoding-api.open-meteo.com/v1/search?${params.toString()}`,
+        { cache: "no-store" }
       );
 
       if (!response.ok) {
-        throw new Error("City search failed");
+        throw new Error(`Open-Meteo geocoding returned HTTP ${response.status}`);
       }
 
       const result = await response.json();
+      const candidates = Array.isArray(result.results) ? result.results : [];
+      if (candidates.length) {
+        // Prefer an exact case-insensitive name match; otherwise use the best-ranked result.
+        const match =
+          candidates.find((item: any) => String(item.name).toLowerCase() === query.toLowerCase()) ??
+          candidates[0];
+        found = {
+          name: match.name,
+          country: [match.admin1, match.country].filter(Boolean).join(", ") || "Unknown region",
+          lat: match.latitude,
+          lon: match.longitude,
+        };
+      }
 
-      if (!result.results?.length) {
-        setError("No matching city found.");
+      // Fallback geocoder for smaller towns/suburbs that may be absent from the primary index.
+      if (!found) {
+        const fallbackParams = new URLSearchParams({ q: query, limit: "8", lang: "en" });
+        const fallbackResponse = await fetch(
+          `https://photon.komoot.io/api/?${fallbackParams.toString()}`,
+          { cache: "no-store" }
+        );
+        if (!fallbackResponse.ok) {
+          throw new Error(`Fallback geocoder returned HTTP ${fallbackResponse.status}`);
+        }
+        const fallback = await fallbackResponse.json();
+        const features = Array.isArray(fallback.features) ? fallback.features : [];
+        const feature = features.find((item: any) =>
+          Array.isArray(item.geometry?.coordinates) &&
+          item.geometry.coordinates.length >= 2 &&
+          Number.isFinite(item.geometry.coordinates[0]) &&
+          Number.isFinite(item.geometry.coordinates[1])
+        );
+
+        if (feature) {
+          const properties = feature.properties ?? {};
+          found = {
+            name: properties.name || properties.city || properties.locality || query,
+            country: [properties.state, properties.country].filter(Boolean).join(", ") || "Unknown region",
+            lat: feature.geometry.coordinates[1],
+            lon: feature.geometry.coordinates[0],
+          };
+        }
+      }
+
+      if (!found) {
+        setError(`No matching place found for "${query}". Try adding a district, state or country.`);
         return;
       }
 
-      const found = result.results[0];
-
-      setSelectedCity({
-        name: found.name,
-        country: found.country || "Unknown country",
-        lat: found.latitude,
-        lon: found.longitude,
-      });
-
+      setSelectedCity(found);
       setShowCityPanel(true);
-    } catch {
-      setError("City search service unavailable.");
+    } catch (err) {
+      console.error("STORMX map geocoding failed:", err);
+      setError(err instanceof Error ? err.message : "Place search service unavailable.");
     } finally {
       setSearching(false);
     }
