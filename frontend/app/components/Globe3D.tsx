@@ -122,7 +122,10 @@ export default function Globe3D() {
             setTerrainLabel("CESIUM WORLD TERRAIN / ELEVATION ENABLED");
           } catch (terrainErr) {
             const detail = formatCesiumError(terrainErr);
-            console.warn("STORMX terrain provider unavailable:", {\n              message: formatCesiumError(terrainErr),\n              details: terrainErr,\n            });
+            console.warn("STORMX terrain provider unavailable:", {
+              message: formatCesiumError(terrainErr),
+              details: terrainErr,
+            });
             setTerrainAvailable(false);
             setTerrainWarning(`World terrain unavailable (${detail}). Satellite imagery remains active on the WGS84 ellipsoid.`);
             setTerrainLabel("WGS84 ELLIPSOID / TERRAIN FALLBACK");
