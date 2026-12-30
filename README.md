@@ -1,5 +1,4 @@
 # STORMX — Geospatial Weather Intelligence Platform
-STORMX Logo
 
 <p align="center">
   <strong>A geospatial command environment for exploring weather, atmospheric systems, and severe-storm activity.</strong>
