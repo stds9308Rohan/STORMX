@@ -8,7 +8,7 @@ from sgp4.api import Satrec, jday
 from sgp4.ext import gstime
 
 CELESTRAK_STATIONS_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle"
-_CACHE: dict = {"expires_at": 0.0, "records": []}
+_CACHE: dict = {"expires_at": 0.0, "lines": [], "fetched_at": None}
 
 
 def _teme_to_geodetic(position_km: tuple[float, float, float], gmst: float) -> tuple[float, float, float]:
@@ -40,20 +40,18 @@ async def get_station_satellite_positions() -> dict:
     """Fetch and propagate current TLEs for the CelesTrak space-station group."""
     now = datetime.now(timezone.utc)
     epoch = now.timestamp()
-    if _CACHE["records"] and epoch < _CACHE["expires_at"]:
-        return {
-            "source": "CelesTrak GP / SGP4",
-            "fetched_at": _CACHE["fetched_at"],
-            "positions_at": now.isoformat(),
-            "satellites": _CACHE["records"],
-            "cache": "hit",
-        }
-
-    timeout = httpx.Timeout(18.0, connect=8.0)
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-        response = await client.get(CELESTRAK_STATIONS_URL, headers={"User-Agent": "STORMX/1.0 satellite-observatory"})
-        response.raise_for_status()
-        lines = [line.strip() for line in response.text.splitlines() if line.strip()]
+    cache_hit = bool(_CACHE["lines"]) and epoch < _CACHE["expires_at"]
+    if cache_hit:
+        lines = _CACHE["lines"]
+        fetched_at = _CACHE["fetched_at"]
+    else:
+        timeout = httpx.Timeout(18.0, connect=8.0)
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            response = await client.get(CELESTRAK_STATIONS_URL, headers={"User-Agent": "STORMX/1.0 satellite-observatory"})
+            response.raise_for_status()
+            lines = [line.strip() for line in response.text.splitlines() if line.strip()]
+        fetched_at = now.isoformat()
+        _CACHE.update({"expires_at": epoch + 300, "lines": lines, "fetched_at": fetched_at})
 
     satellites = []
     jd, fraction = jday(now.year, now.month, now.day, now.hour, now.minute, now.second + now.microsecond / 1_000_000)
@@ -85,15 +83,10 @@ async def get_station_satellite_positions() -> dict:
     if not satellites:
         raise ValueError("CelesTrak returned no valid station TLE records.")
 
-    _CACHE.update({
-        "expires_at": epoch + 300,
-        "fetched_at": now.isoformat(),
-        "records": satellites,
-    })
     return {
         "source": "CelesTrak GP / SGP4",
-        "fetched_at": now.isoformat(),
+        "fetched_at": fetched_at,
         "positions_at": now.isoformat(),
         "satellites": satellites,
-        "cache": "miss",
+        "cache": "hit" if cache_hit else "miss",
     }
