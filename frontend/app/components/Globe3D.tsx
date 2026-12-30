@@ -53,6 +53,7 @@ export default function Globe3D() {
   const [weatherError, setWeatherError] = useState("");
   const [satellitesVisible, setSatellitesVisible] = useState(true);
   const [terrainEnhanced, setTerrainEnhanced] = useState(true);
+  const [terrainAvailable, setTerrainAvailable] = useState(false);
 
   const selectedCity = CITIES.find((city) => city.id === selectedCityId) ?? CITIES[0];
 
@@ -101,15 +102,18 @@ export default function Globe3D() {
               requestWaterMask: true,
             });
             usingWorldTerrain = true;
+            setTerrainAvailable(true);
             setTerrainWarning("");
             setTerrainLabel("CESIUM WORLD TERRAIN / ELEVATION ENABLED");
           } catch (terrainErr) {
             const detail = formatCesiumError(terrainErr);
             console.warn("STORMX terrain provider unavailable:", terrainErr);
+            setTerrainAvailable(false);
             setTerrainWarning(`World terrain unavailable (${detail}). Satellite imagery remains active on the WGS84 ellipsoid.`);
             setTerrainLabel("WGS84 ELLIPSOID / TERRAIN FALLBACK");
           }
         } else {
+          setTerrainAvailable(false);
           setTerrainWarning("Cesium ion token is not configured. Satellite imagery and 3D navigation work; real elevation terrain requires a valid ion token.");
           setTerrainLabel("WGS84 ELLIPSOID / TERRAIN TOKEN REQUIRED");
         }
@@ -236,7 +240,6 @@ export default function Globe3D() {
             const city = CITIES.find((item) => item.id === cityId);
             if (city) {
               setSelectedCityId(city.id);
-              void loadCityWeather(city);
             }
           }
         }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
@@ -360,7 +363,7 @@ export default function Globe3D() {
           <select aria-label="Select observatory city" value={selectedCityId} onChange={(event) => focusCity(CITIES.find((city) => city.id === event.target.value) ?? CITIES[0])}>
             {CITIES.map((city) => <option key={city.id} value={city.id}>{city.name.toUpperCase()} / {city.country.toUpperCase()}</option>)}
           </select>
-          <button type="button" onClick={toggleTerrainExaggeration} aria-pressed={terrainEnhanced}>TERRAIN RELIEF {terrainEnhanced ? "ON" : "OFF"}</button>
+          <button type="button" onClick={toggleTerrainExaggeration} aria-pressed={terrainEnhanced} disabled={!terrainAvailable} title={terrainAvailable ? "Adjust real terrain vertical exaggeration" : "Configure a valid Cesium ion token to enable real terrain relief"}>RELIEF SCALE {terrainAvailable ? (terrainEnhanced ? "1.35×" : "1.0×") : "LOCKED"}</button>
           <button type="button" onClick={toggleSatellites} aria-pressed={satellitesVisible}>ORBITAL VISUALS {satellitesVisible ? "ON" : "OFF"}</button>
         </div>
 
