@@ -377,10 +377,6 @@ export default function Globe3D() {
     setSatellitesVisible(next);
     satellitesVisibleRef.current = next;
     satelliteEntitiesRef.current.forEach((entity) => { entity.show = next; });
-    const viewer = viewerRef.current;
-    if (viewer && !viewer.isDestroyed()) {
-
-    }
   }
 
   function toggleTerrainExaggeration() {
