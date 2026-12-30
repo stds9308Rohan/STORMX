@@ -58,6 +58,7 @@ export default function Globe3D() {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<any>(null);
   const satelliteEntitiesRef = useRef<any[]>([]);
+  const satellitesVisibleRef = useRef(true);
   const [status, setStatus] = useState("INITIALIZING 3D ENGINE");
   const [error, setError] = useState("");
   const [terrainWarning, setTerrainWarning] = useState("");
@@ -222,7 +223,7 @@ export default function Globe3D() {
               let entity = viewer.entities.getById(entityId);
               if (entity) {
                 entity.position = position;
-                entity.show = satellitesVisible;
+                entity.show = satellitesVisibleRef.current;
                 entity.properties = { satelliteId: satellite.id, satelliteName: satellite.name, altitudeKm: satellite.altitude_km, velocityKmS: satellite.velocity_km_s, tleEpoch: satellite.tle_epoch };
               } else {
                 entity = viewer.entities.add({
@@ -374,6 +375,7 @@ export default function Globe3D() {
   function toggleSatellites() {
     const next = !satellitesVisible;
     setSatellitesVisible(next);
+    satellitesVisibleRef.current = next;
     satelliteEntitiesRef.current.forEach((entity) => { entity.show = next; });
     const viewer = viewerRef.current;
     if (viewer && !viewer.isDestroyed()) {
