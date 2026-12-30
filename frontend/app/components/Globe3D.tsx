@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import "./globe3d-enhanced.css";
 
 type City = { id: string; name: string; country: string; lat: number; lon: number };
+type TrackedSatellite = { id: string; name: string; latitude: number; longitude: number; altitude_km: number; velocity_km_s: number; tle_epoch: string };
 type Weather = {
   temperature_2m?: number;
   apparent_temperature?: number;
@@ -67,6 +68,9 @@ export default function Globe3D() {
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState("");
   const [satellitesVisible, setSatellitesVisible] = useState(true);
+  const [satelliteCount, setSatelliteCount] = useState(0);
+  const [satelliteFeedStatus, setSatelliteFeedStatus] = useState("CONNECTING TO CELESTRAK");
+  const [selectedSatellite, setSelectedSatellite] = useState<TrackedSatellite | null>(null);
   const [terrainEnhanced, setTerrainEnhanced] = useState(true);
   const [terrainAvailable, setTerrainAvailable] = useState(false);
 
@@ -91,6 +95,7 @@ export default function Globe3D() {
     let cancelled = false;
     let viewer: any = null;
     let clickHandler: any = null;
+    let satelliteInterval: number | null = null;
 
     async function initializeGlobe() {
       if (!containerRef.current) return;
@@ -198,62 +203,89 @@ export default function Globe3D() {
           });
         }
 
-        // Animated orbital paths are clearly identified as visual demonstrations, not live TLE tracking.
-        const orbitConfigs = [
-          { name: "LEO ORBIT / DEMO 01", altitude: 520000, inclination: 52, period: 95, phase: 0, color: "#65e7ff" },
-          { name: "POLAR ORBIT / DEMO 02", altitude: 780000, inclination: 82, period: 112, phase: 115, color: "#ffca72" },
-          { name: "WEATHER ORBIT / DEMO 03", altitude: 1200000, inclination: 35, period: 145, phase: 235, color: "#a8a0ff" },
-        ];
-        satelliteEntitiesRef.current = orbitConfigs.map((orbit) => {
-          const orbitPoints = [];
-          for (let i = 0; i <= 180; i++) {
-            const angle = (i / 180) * Math.PI * 2;
-            const lat = Math.sin(angle) * orbit.inclination;
-            const lon = ((angle * 180 / Math.PI + orbit.phase + 540) % 360) - 180;
-            orbitPoints.push(Cesium.Cartesian3.fromDegrees(lon, lat, orbit.altitude));
+        // Live satellite positions are propagated by the STORMX backend from current CelesTrak TLEs.
+        const satelliteApiBase = (process.env.NEXT_PUBLIC_STORMX_API_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+        const refreshSatellites = async () => {
+          try {
+            const response = await fetch(`${satelliteApiBase}/satellites/positions`, { cache: "no-store" });
+            if (!response.ok) throw new Error(`Satellite feed returned HTTP ${response.status}`);
+            const payload = await response.json();
+            const records = payload?.data?.satellites;
+            if (payload?.status !== "success" || !Array.isArray(records)) throw new Error("Satellite feed returned an invalid response");
+
+            const activeIds = new Set<string>();
+            for (const satellite of records as TrackedSatellite[]) {
+              if (!satellite.id || !Number.isFinite(satellite.latitude) || !Number.isFinite(satellite.longitude)) continue;
+              const entityId = `stormx-satellite-${satellite.id}`;
+              activeIds.add(entityId);
+              const position = Cesium.Cartesian3.fromDegrees(satellite.longitude, satellite.latitude, satellite.altitude_km * 1000);
+              let entity = viewer.entities.getById(entityId);
+              if (entity) {
+                entity.position = position;
+                entity.show = satellitesVisible;
+                entity.properties = { satelliteId: satellite.id, satelliteName: satellite.name, altitudeKm: satellite.altitude_km, velocityKmS: satellite.velocity_km_s, tleEpoch: satellite.tle_epoch };
+              } else {
+                entity = viewer.entities.add({
+                  id: entityId,
+                  name: satellite.name,
+                  position,
+                  properties: { satelliteId: satellite.id, satelliteName: satellite.name, altitudeKm: satellite.altitude_km, velocityKmS: satellite.velocity_km_s, tleEpoch: satellite.tle_epoch },
+                  point: {
+                    pixelSize: 8,
+                    color: Cesium.Color.fromCssColorString("#ffbd69"),
+                    outlineColor: Cesium.Color.WHITE,
+                    outlineWidth: 1,
+                    disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                  },
+                  label: {
+                    text: satellite.name.toUpperCase(),
+                    font: "9px IBM Plex Mono",
+                    fillColor: Cesium.Color.fromCssColorString("#ffe0ad"),
+                    outlineColor: Cesium.Color.fromCssColorString("#071522"),
+                    outlineWidth: 3,
+                    style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+                    pixelOffset: new Cesium.Cartesian2(10, -9),
+                    distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 6500000),
+                    disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                  },
+                });
+                entity.show = satellitesVisible;
+              }
+            }
+
+            satelliteEntitiesRef.current = viewer.entities.values.filter((entity: any) => String(entity.id ?? "").startsWith("stormx-satellite-"));
+            for (const entity of [...satelliteEntitiesRef.current]) {
+              if (!activeIds.has(String(entity.id))) viewer.entities.remove(entity);
+            }
+            satelliteEntitiesRef.current = satelliteEntitiesRef.current.filter((entity: any) => activeIds.has(String(entity.id)));
+            setSatelliteCount(activeIds.size);
+            setSatelliteFeedStatus("LIVE TLE / SGP4");
+          } catch (satelliteError) {
+            console.warn("STORMX live satellite feed unavailable:", satelliteError);
+            setSatelliteFeedStatus("FEED UNAVAILABLE");
           }
-          viewer.entities.add({
-            name: orbit.name,
-            polyline: {
-              positions: orbitPoints,
-              width: 1.2,
-              material: Cesium.Color.fromCssColorString(orbit.color).withAlpha(0.45),
-              arcType: Cesium.ArcType.NONE,
-            },
-          });
-          return viewer.entities.add({
-            name: orbit.name,
-            position: new Cesium.CallbackProperty(() => {
-              const seconds = Date.now() / 1000;
-              const angle = seconds * (2 * Math.PI / orbit.period) + orbit.phase * Math.PI / 180;
-              const lat = Math.sin(angle) * orbit.inclination;
-              const lon = ((angle * 180 / Math.PI + 540) % 360) - 180;
-              return Cesium.Cartesian3.fromDegrees(lon, lat, orbit.altitude);
-            }, false),
-            point: {
-              pixelSize: 9,
-              color: Cesium.Color.fromCssColorString(orbit.color),
-              outlineColor: Cesium.Color.WHITE,
-              outlineWidth: 1,
-              disableDepthTestDistance: Number.POSITIVE_INFINITY,
-            },
-            label: {
-              text: "SAT",
-              font: "9px IBM Plex Mono",
-              fillColor: Cesium.Color.WHITE,
-              outlineColor: Cesium.Color.BLACK,
-              outlineWidth: 2,
-              style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-              pixelOffset: new Cesium.Cartesian2(10, -8),
-              disableDepthTestDistance: Number.POSITIVE_INFINITY,
-            },
-          });
-        });
+        };
+        await refreshSatellites();
+        satelliteInterval = window.setInterval(() => { void refreshSatellites(); }, 30000);
 
         clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
         clickHandler.setInputAction((movement: any) => {
           const picked = viewer.scene.pick(movement.position);
           const cityId = picked?.id?.properties?.cityId?.getValue(Cesium.JulianDate.now());
+          const satelliteId = picked?.id?.properties?.satelliteId?.getValue(Cesium.JulianDate.now());
+          if (satelliteId) {
+            const properties = picked.id.properties;
+            setSelectedSatellite({
+              id: satelliteId,
+              name: properties.satelliteName.getValue(Cesium.JulianDate.now()),
+              latitude: 0,
+              longitude: 0,
+              altitude_km: properties.altitudeKm.getValue(Cesium.JulianDate.now()),
+              velocity_km_s: properties.velocityKmS.getValue(Cesium.JulianDate.now()),
+              tle_epoch: properties.tleEpoch.getValue(Cesium.JulianDate.now()),
+            });
+            return;
+          }
           if (cityId) {
             const city = CITIES.find((item) => item.id === cityId);
             if (city) {
@@ -280,6 +312,7 @@ export default function Globe3D() {
     initializeGlobe();
     return () => {
       cancelled = true;
+      if (satelliteInterval !== null) window.clearInterval(satelliteInterval);
       if (clickHandler && !clickHandler.isDestroyed()) clickHandler.destroy();
       if (viewerRef.current && !viewerRef.current.isDestroyed()) {
         viewerRef.current.destroy();
@@ -344,9 +377,7 @@ export default function Globe3D() {
     satelliteEntitiesRef.current.forEach((entity) => { entity.show = next; });
     const viewer = viewerRef.current;
     if (viewer && !viewer.isDestroyed()) {
-      viewer.entities.values
-        .filter((entity: any) => String(entity.name ?? "").includes("ORBIT / DEMO"))
-        .forEach((entity: any) => { entity.show = next; });
+
     }
   }
 
@@ -375,15 +406,26 @@ export default function Globe3D() {
 
       <div className="stormx-globe-map-area">
         <div ref={containerRef} className="stormx-globe-container" aria-label="Interactive three-dimensional Earth with satellite imagery, city weather points and orbital visualizations" />
-        <div className="stormx-globe-hint"><b>STORMX / EARTH OBSERVATORY</b><br />DRAG TO ROTATE · SCROLL TO ZOOM · SELECT A CITY</div>
+        <div className="stormx-globe-hint"><b>STORMX / EARTH OBSERVATORY</b><br />DRAG TO ROTATE · SCROLL TO ZOOM · SELECT A CITY OR SATELLITE<br /><span className="globe-satellite-feed">{satelliteFeedStatus}</span></div>
 
         <div className="stormx-globe-enhanced-controls">
           <select aria-label="Select observatory city" value={selectedCityId} onChange={(event) => focusCity(CITIES.find((city) => city.id === event.target.value) ?? CITIES[0])}>
             {CITIES.map((city) => <option key={city.id} value={city.id}>{city.name.toUpperCase()} / {city.country.toUpperCase()}</option>)}
           </select>
           <button type="button" onClick={toggleTerrainExaggeration} aria-pressed={terrainEnhanced} disabled={!terrainAvailable} title={terrainAvailable ? "Adjust real terrain vertical exaggeration" : "Configure a valid Cesium ion token to enable real terrain relief"}>RELIEF SCALE {terrainAvailable ? (terrainEnhanced ? "1.35×" : "1.0×") : "LOCKED"}</button>
-          <button type="button" onClick={toggleSatellites} aria-pressed={satellitesVisible}>ORBITAL VISUALS {satellitesVisible ? "ON" : "OFF"}</button>
+          <button type="button" onClick={toggleSatellites} aria-pressed={satellitesVisible}>LIVE SATELLITES {satellitesVisible ? "ON" : "OFF"} · {satelliteCount}</button>
         </div>
+
+        {selectedSatellite && <aside className="stormx-globe-satellite" aria-live="polite">
+          <button type="button" className="globe-satellite-close" onClick={() => setSelectedSatellite(null)} aria-label="Close satellite details">×</button>
+          <strong>{selectedSatellite.name.toUpperCase()}</strong>
+          <div className="globe-satellite-tag">NORAD ID {selectedSatellite.id} · LIVE TLE</div>
+          <div className="stormx-globe-weather-grid">
+            <div><span>ALTITUDE</span><b>{selectedSatellite.altitude_km.toFixed(1)} km</b></div>
+            <div><span>VELOCITY</span><b>{selectedSatellite.velocity_km_s.toFixed(2)} km/s</b></div>
+          </div>
+          <small>Orbit propagated using SGP4. TLE epoch: {selectedSatellite.tle_epoch}</small>
+        </aside>}
 
         <aside className="stormx-globe-weather" aria-live="polite">
           <strong>{selectedCity.name.toUpperCase()} / LIVE WEATHER</strong>
@@ -415,7 +457,7 @@ export default function Globe3D() {
         <span>GLOBAL 3D EARTH / WGS84</span>
         <span>IMAGERY: ESRI WORLD IMAGERY</span>
         <span>TERRAIN: {terrainLabel}</span>
-        <span>ORBITAL VISUALS: ILLUSTRATIVE / NOT LIVE TLE</span>
+        <span>SATELLITE TRACKING: {satelliteFeedStatus} · {satelliteCount} OBJECTS</span>
       </div>
     </div>
   );
