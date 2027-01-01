@@ -58,6 +58,7 @@ export default function Globe3D() {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<any>(null);
   const satelliteEntitiesRef = useRef<any[]>([]);
+  const satelliteMotionRef = useRef<Map<string, any>>(new Map());
   const satellitesVisibleRef = useRef(true);
   const [status, setStatus] = useState("INITIALIZING 3D ENGINE");
   const [error, setError] = useState("");
@@ -221,16 +222,48 @@ export default function Globe3D() {
               const entityId = `stormx-satellite-${satellite.id}`;
               activeIds.add(entityId);
               const position = Cesium.Cartesian3.fromDegrees(satellite.longitude, satellite.latitude, satellite.altitude_km * 1000);
+              const sampleTime = Date.now();
+              let motion = satelliteMotionRef.current.get(entityId);
+              if (motion) {
+                const elapsed = (sampleTime - motion.updatedAt) / 1000;
+                if (elapsed > 0.25 && elapsed < 120) {
+                  const delta = Cesium.Cartesian3.subtract(position, motion.position, new Cesium.Cartesian3());
+                  motion.velocity = Cesium.Cartesian3.multiplyByScalar(delta, 1 / elapsed, new Cesium.Cartesian3());
+                }
+                motion.position = position;
+                motion.updatedAt = sampleTime;
+              } else {
+                motion = {
+                  position,
+                  velocity: new Cesium.Cartesian3(0, 0, 0),
+                  updatedAt: sampleTime,
+                };
+                satelliteMotionRef.current.set(entityId, motion);
+              }
+              // Extrapolate between live SGP4 samples so markers move continuously on the globe.
+              const animatedPosition = new Cesium.CallbackProperty((_time: any, result: any) => {
+                const secondsSinceSample = Math.max(0, (Date.now() - motion.updatedAt) / 1000);
+                const displacement = Cesium.Cartesian3.multiplyByScalar(
+                  motion.velocity,
+                  secondsSinceSample,
+                  new Cesium.Cartesian3()
+                );
+                return Cesium.Cartesian3.add(
+                  motion.position,
+                  displacement,
+                  result ?? new Cesium.Cartesian3()
+                );
+              }, false);
               let entity = viewer.entities.getById(entityId);
               if (entity) {
-                entity.position = position;
+                entity.position = animatedPosition;
                 entity.show = satellitesVisibleRef.current;
                 entity.properties = { satelliteId: satellite.id, satelliteName: satellite.name, altitudeKm: satellite.altitude_km, velocityKmS: satellite.velocity_km_s, tleEpoch: satellite.tle_epoch };
               } else {
                 entity = viewer.entities.add({
                   id: entityId,
                   name: satellite.name,
-                  position,
+                  position: animatedPosition,
                   properties: { satelliteId: satellite.id, satelliteName: satellite.name, altitudeKm: satellite.altitude_km, velocityKmS: satellite.velocity_km_s, tleEpoch: satellite.tle_epoch },
                   point: {
                     pixelSize: 8,
@@ -257,7 +290,10 @@ export default function Globe3D() {
 
             satelliteEntitiesRef.current = viewer.entities.values.filter((entity: any) => String(entity.id ?? "").startsWith("stormx-satellite-"));
             for (const entity of [...satelliteEntitiesRef.current]) {
-              if (!activeIds.has(String(entity.id))) viewer.entities.remove(entity);
+              if (!activeIds.has(String(entity.id))) {
+                viewer.entities.remove(entity);
+                satelliteMotionRef.current.delete(String(entity.id));
+              }
             }
             satelliteEntitiesRef.current = satelliteEntitiesRef.current.filter((entity: any) => activeIds.has(String(entity.id)));
             setSatelliteCount(activeIds.size);
@@ -268,7 +304,7 @@ export default function Globe3D() {
           }
         };
         await refreshSatellites();
-        satelliteInterval = window.setInterval(() => { void refreshSatellites(); }, 30000);
+        satelliteInterval = window.setInterval(() => { void refreshSatellites(); }, 5000);
 
         clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
         clickHandler.setInputAction((movement: any) => {
@@ -321,6 +357,7 @@ export default function Globe3D() {
         viewerRef.current = null;
       }
       satelliteEntitiesRef.current = [];
+      satelliteMotionRef.current.clear();
     };
   }, []);
 
