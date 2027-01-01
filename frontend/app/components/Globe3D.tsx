@@ -163,6 +163,9 @@ export default function Globe3D() {
           skyBox: undefined,
         });
 
+        viewer.clock.currentTime = Cesium.JulianDate.now();
+        viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK;
+        viewer.clock.shouldAnimate = true;
         viewer.scene.globe.enableLighting = true;
         viewer.scene.globe.showGroundAtmosphere = true;
         viewer.scene.globe.depthTestAgainstTerrain = usingWorldTerrain;
@@ -222,48 +225,36 @@ export default function Globe3D() {
               const entityId = `stormx-satellite-${satellite.id}`;
               activeIds.add(entityId);
               const position = Cesium.Cartesian3.fromDegrees(satellite.longitude, satellite.latitude, satellite.altitude_km * 1000);
-              const sampleTime = Date.now();
+              const timestamp = Date.parse(payload?.data?.positions_at ?? "");
+              const sampleTime = Cesium.JulianDate.fromDate(new Date(Number.isFinite(timestamp) ? timestamp : Date.now()));
               let motion = satelliteMotionRef.current.get(entityId);
-              if (motion) {
-                const elapsed = (sampleTime - motion.updatedAt) / 1000;
-                if (elapsed > 0.25 && elapsed < 120) {
-                  const delta = Cesium.Cartesian3.subtract(position, motion.position, new Cesium.Cartesian3());
-                  motion.velocity = Cesium.Cartesian3.multiplyByScalar(delta, 1 / elapsed, new Cesium.Cartesian3());
-                }
-                motion.position = position;
-                motion.updatedAt = sampleTime;
-              } else {
-                motion = {
-                  position,
-                  velocity: new Cesium.Cartesian3(0, 0, 0),
-                  updatedAt: sampleTime,
-                };
+              if (!motion) {
+                const sampledPosition = new Cesium.SampledPositionProperty();
+                sampledPosition.forwardExtrapolationType = Cesium.ExtrapolationType.EXTRAPOLATE;
+                sampledPosition.forwardExtrapolationDuration = 20;
+                sampledPosition.backwardExtrapolationType = Cesium.ExtrapolationType.HOLD;
+                sampledPosition.setInterpolationOptions({
+                  interpolationDegree: 1,
+                  interpolationAlgorithm: Cesium.LinearApproximation,
+                });
+                motion = { property: sampledPosition, lastSampleTime: null };
                 satelliteMotionRef.current.set(entityId, motion);
               }
-              // Extrapolate between live SGP4 samples so markers move continuously on the globe.
-              const animatedPosition = new Cesium.CallbackProperty((_time: any, result: any) => {
-                const secondsSinceSample = Math.max(0, (Date.now() - motion.updatedAt) / 1000);
-                const displacement = Cesium.Cartesian3.multiplyByScalar(
-                  motion.velocity,
-                  secondsSinceSample,
-                  new Cesium.Cartesian3()
-                );
-                return Cesium.Cartesian3.add(
-                  motion.position,
-                  displacement,
-                  result ?? new Cesium.Cartesian3()
-                );
-              }, false);
+              const sampleMillis = Number.isFinite(timestamp) ? timestamp : Date.now();
+              if (motion.lastSampleTime === null || sampleMillis > motion.lastSampleTime) {
+                motion.property.addSample(sampleTime, position);
+                motion.lastSampleTime = sampleMillis;
+              }
               let entity = viewer.entities.getById(entityId);
               if (entity) {
-                entity.position = animatedPosition;
+                entity.position = motion.property;
                 entity.show = satellitesVisibleRef.current;
                 entity.properties = { satelliteId: satellite.id, satelliteName: satellite.name, altitudeKm: satellite.altitude_km, velocityKmS: satellite.velocity_km_s, tleEpoch: satellite.tle_epoch };
               } else {
                 entity = viewer.entities.add({
                   id: entityId,
                   name: satellite.name,
-                  position: animatedPosition,
+                  position: motion.property,
                   properties: { satelliteId: satellite.id, satelliteName: satellite.name, altitudeKm: satellite.altitude_km, velocityKmS: satellite.velocity_km_s, tleEpoch: satellite.tle_epoch },
                   point: {
                     pixelSize: 8,
@@ -304,7 +295,7 @@ export default function Globe3D() {
           }
         };
         await refreshSatellites();
-        satelliteInterval = window.setInterval(() => { void refreshSatellites(); }, 5000);
+        satelliteInterval = window.setInterval(() => { void refreshSatellites(); }, 1000);
 
         clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
         clickHandler.setInputAction((movement: any) => {
